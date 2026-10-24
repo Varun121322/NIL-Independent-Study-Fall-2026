@@ -1,0 +1,657 @@
+---
+title: "Priced Before the Draft"
+subtitle: "NIL Valuation as a Signal of Professional Athletic Talent"
+author: "Varun Mittal and Molly Goldwasser, Ph.D."
+date: "`r format(Sys.Date(), '%B %Y')`"
+output:
+  word_document:
+    toc: false
+    fig_caption: true
+fontsize: 12pt
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo    = FALSE,
+  message = FALSE,
+  warning = FALSE,
+  out.width = "90%",
+  fig.align = "center"
+)
+options(knitr.table.format = "pipe")
+
+library(tidyverse)
+library(broom)
+library(knitr)
+library(ggrepel)
+
+top40 <- read_csv("top40.csv", show_col_types = FALSE) %>%
+  mutate(
+    nil    = parse_number(as.character(`NIL Valuation`)),
+    social = parse_number(as.character(`Total Social Following`)),
+    log_nil    = log(nil),
+    log_social = if_else(!is.na(social) & social > 0, log(social), NA_real_),
+    football   = if_else(Sport == "Football", 1, 0),
+    power_conf = if_else(Conference %in% c("SEC","Big Ten","ACC","Big 12"), 1, 0)
+  ) %>%
+  filter(!is.na(nil), nil > 0)
+
+nba <- read_csv("nil_nba_research_clean.csv", show_col_types = FALSE) %>%
+  filter(!is.na(avg_bpm_3yr), !is.na(nil_value), nil_value > 0,
+         !is.na(draft_pick), !is.na(rating)) %>%
+  mutate(
+    log_nil       = log(nil_value),
+    class_year    = factor(class_year),
+    draft_round_f = factor(draft_round),
+    nil_quartile  = ntile(nil_value, 4),
+    nil_q_label   = factor(
+      case_when(
+        nil_quartile == 1 ~ "Q1 (Lowest)",
+        nil_quartile == 2 ~ "Q2",
+        nil_quartile == 3 ~ "Q3",
+        nil_quartile == 4 ~ "Q4 (Highest)"
+      ),
+      levels = c("Q1 (Lowest)", "Q2", "Q3", "Q4 (Highest)")
+    )
+  )
+
+nfl <- read_csv("nfl_nil_research_clean.csv", show_col_types = FALSE) %>%
+  filter(!is.na(av), !is.na(nil_value), nil_value > 0, !is.na(rating)) %>%
+  mutate(
+    log_nil          = log(nil_value),
+    year_f           = factor(year),
+    position_group_f = factor(position_group)
+  )
+
+eada <- read_csv("final.csv", show_col_types = FALSE) %>%
+  mutate(
+    total_athletes = `Grand Total Men's Participation` + `Grand Total Women's Participation`,
+    no_income_tax  = if_else(`State CD` %in% c("FL","TX","TN","WA","NV","SD","WY","AK","NH"), 1, 0),
+    post_nil       = if_else(`Survey Year` >= 2021, 1, 0)
+  ) %>%
+  filter(!is.na(total_athletes))
+
+top40_m <- lm(log_nil ~ log_social + Rating + football + power_conf,
+              data = top40 %>% filter(!is.na(log_social), !is.na(Rating)))
+
+nba_m_pick   <- lm(avg_bpm_3yr ~ draft_pick,                                data = nba)
+nba_m_rating <- lm(avg_bpm_3yr ~ rating,                                    data = nba)
+nba_m_nil    <- lm(avg_bpm_3yr ~ log_nil,                                   data = nba)
+nba_m_all    <- lm(avg_bpm_3yr ~ log_nil + draft_pick + rating,             data = nba)
+nba_m_full   <- lm(avg_bpm_3yr ~ log_nil + draft_pick + rating + class_year, data = nba)
+
+nba_2022   <- nba %>% filter(class_year == "2022")
+nba_m_2022 <- lm(avg_bpm_3yr ~ log_nil + draft_pick + rating, data = nba_2022)
+
+nfl_m1 <- lm(av ~ log_nil,                                              data = nfl)
+nfl_m2 <- lm(av ~ log_nil + pick,                                       data = nfl)
+nfl_m3 <- lm(av ~ log_nil + pick + rating + year_f,                     data = nfl)
+nfl_m4 <- lm(av ~ log_nil + pick + rating + year_f + position_group_f,  data = nfl)
+
+nba_resid <- nba %>%
+  drop_na(avg_bpm_3yr, log_nil, draft_pick) %>%
+  mutate(
+    resid_nil = resid(lm(log_nil     ~ draft_pick, data = nba %>% drop_na(avg_bpm_3yr, log_nil, draft_pick))),
+    resid_bpm = resid(lm(avg_bpm_3yr ~ draft_pick, data = nba %>% drop_na(avg_bpm_3yr, log_nil, draft_pick)))
+  )
+
+cor_social_nil <- cor(top40$social, top40$nil, use = "complete.obs")
+cor_rating_nil <- cor(top40$Rating, top40$nil, use = "complete.obs")
+
+set.seed(42)
+boot_coefs <- replicate(2000, {
+  s <- nba[sample(nrow(nba), replace = TRUE), ]
+  tryCatch(
+    coef(lm(avg_bpm_3yr ~ log_nil + draft_pick + rating + class_year, data = s))["log_nil"],
+    error = function(e) NA_real_
+  )
+})
+boot_ci <- quantile(na.omit(boot_coefs), c(0.025, 0.975))
+
+eada_sum <- eada %>%
+  group_by(`Survey Year`, no_income_tax) %>%
+  summarise(schools = n(), total_ath = sum(total_athletes, na.rm = TRUE), .groups = "drop") %>%
+  group_by(`Survey Year`) %>%
+  mutate(share = total_ath / sum(total_ath)) %>%
+  ungroup()
+
+notax_share_2019 <- eada_sum %>% filter(`Survey Year` == 2019, no_income_tax == 1) %>% pull(share)
+notax_share_2023 <- eada_sum %>% filter(`Survey Year` == 2023, no_income_tax == 1) %>% pull(share)
+
+did_m <- lm(
+  log(total_athletes) ~ no_income_tax:post_nil +
+    factor(`Institution Name`) + factor(`Survey Year`),
+  data = eada
+)
+```
+
+Duke University
+
+**Abstract:** The NCAA's 2021 decision to permit college athletes to monetize their Name, Image, and Likeness (NIL) created an entirely new labor market, attaching public dollar valuations to athletes before they reach the professional level. Whether those valuations reflect genuine information about athletic talent, or merely celebrity and social reach, is an open empirical question with meaningful implications for scouting, sponsorship, and sports policy. Using data on 50 NBA and 80 NFL draft picks from the 2022--2023 classes, we find that NIL valuation explains as much variance in 3-year NBA Box Plus/Minus as draft position does, and nearly nine times as much as recruiting rankings alone. Critically, this relationship persists after controlling for draft pick, suggesting the NIL market encodes information about player quality that is independent of NBA front-office consensus. No analogous pattern emerges in the NFL, a result we attribute to structural features of that sport that attenuate the signal. We also document, perhaps counterintuitively, that social media following has essentially no correlation with NIL value among elite college athletes — evidence that the market is pricing athletic potential rather than influencer reach. A supplementary analysis of EADA participation data finds no measurable geographic shift toward no-income-tax states following NIL's introduction, suggesting that the financial geography argument, while theoretically compelling, has not yet manifested in observed athlete behavior.
+
+\newpage
+
+# Introduction
+
+In the 2024--25 academic year, Texas Quarterback Arch Manning carried an estimated NIL valuation of $5.4 million. AJ Dybantsa, a freshman forward at BYU who had not yet played a college game, was valued at $4.2 million. Neither had signed a professional contract. Both were generating more income from their collegiate brand than the median entry-level professional athlete earns in salary.
+
+This is not an anomaly but the defining feature of the post-NIL era in college sports. Before July 2021, the NCAA's century-old amateurism framework prohibited athletes from profiting from their name, image, or likeness; any compensation beyond a scholarship rendered a player ineligible. That prohibition collapsed under legal pressure, culminating in the Supreme Court's unanimous ruling in *NCAA v. Alston* (2021), which found that the NCAA's restrictions on education-related benefits violated federal antitrust law. Within days, the NCAA adopted interim NIL rules, and within months, a functioning, although irregular, market had emerged. Brands, alumni-funded "collectives," and national sponsors began paying college athletes for endorsements, appearances, and social media content, while platforms like On3 Sports began publishing real-time algorithmic valuations of each athlete's market worth.
+
+The existence of these valuations raises an empirical question that prior scholarship has not addressed: do NIL valuations contain meaningful information about athletic talent, or do they primarily reflect visibility, popularity, and the idiosyncratic preferences of sponsors? The distinction matters enormously. If NIL is essentially a social media contest dressed in athletic packaging, then valuations tell us little about what an athlete will become professionally. But if the NIL market is at least partially efficient, if the sponsors, collectives, and agents who set these prices are responding, even imperfectly, to genuine signals of athletic ability, then NIL valuations represent a novel and publicly accessible measure of talent that has no historical precedent in college sports.
+
+This paper pursues three related questions. First, what factors actually drive NIL valuation among elite college athletes, and does social media following explain as much as commonly assumed? Second, do NIL valuations predict professional success better than the traditional scouting metrics (recruiting rankings and draft position) that have long dominated talent assessment? Third, has the NIL era begun to reshape the geographic distribution of athletic talent, as commentators have suggested it might, particularly toward states with no income tax?
+
+Our analysis yields three principal findings. NIL valuations among the top 40 college athletes are determined primarily by position and individual brand, not by social media following, which has essentially no correlation with valuation at the elite level. For NBA players from the 2022--2023 draft classes, NIL valuation at the time of the draft explains roughly as much variance in three-year Box Plus/Minus as draft position itself and dramatically more than recruiting ratings, which are statistically indistinguishable from noise as a standalone predictor. This relationship survives controls for draft position, suggesting the NIL market encodes information that is genuinely independent of NBA front-office consensus. No parallel pattern appears in NFL data, a finding that is informative rather than merely negative, as we discuss. Finally, we find no evidence of geographic migration toward no-income-tax states in EADA participation data spanning 2019--2023, suggesting that the tax-advantage hypothesis, while theoretically sound, has not yet translated into observable changes in athlete choice.
+
+# Background
+
+## The NIL Market and Its Origins
+
+College athletics has long operated under an explicit prohibition against athlete compensation. The NCAA's amateurism doctrine, a framework with roots in nineteenth-century English aristocratic ideals about sport and gentlemanly conduct, held that an athlete who accepted payment forfeited the educational character of their participation. In practice, this meant that college athletes generating billions of dollars in revenue for their institutions received, in exchange, only a scholarship and whatever under-the-table arrangements could be hidden from compliance offices.
+
+The legal foundation of this arrangement eroded progressively through the 2010s, and collapsed with the Supreme Court's unanimous ruling in *NCAA v. Alston* (2021), which held that the NCAA's limits on education-related compensation constituted an unlawful restraint of trade under the Sherman Act. The NCAA, recognizing the inevitable, adopted interim NIL rules soon after the ruling.
+
+What followed was a market without a rulebook. In the years leading up to the ruling, individual states had begun passing their own NIL enabling legislation, producing a patchwork of differing rules that the NCAA struggled to harmonize into a coherent national framework. Alumni-funded collectives, operating in a legal gray zone, began compensating athletes directly and at scale. The transfer portal, which allows athletes to change schools without sitting out a year, amplified the market's dynamics: athletes now had both the right to earn and the leverage to negotiate.
+
+By 2022, platforms including On3 Sports had begun publishing real-time NIL valuations, synthesizing social media metrics, recruiting rankings, position, school brand, and market signals from observed deals into a single algorithmic estimate. It is critical to understand what these valuations are and are not: they are not verified earnings reports, but market-clearing price estimates, analogous to a financial asset's market price rather than its book value. Throughout this paper, we treat NIL valuations as *market-perceived talent assessments*, understanding that they reflect the aggregated judgment of sponsors, agents, and collectives rather than any athlete's confirmed income.
+
+## NIL as a Labor Market Signal
+
+Labor economists have long grappled with the problem of talent assessment under incomplete information. In Spence's (1973) foundational model, costly signals — most famously, educational credentials — serve as credible proxies for unobservable worker quality precisely because they are expensive to fake. Talented workers can afford the investment; less talented workers cannot. The result is a separating equilibrium in which signals convey real information even when they have no direct effect on productivity.
+
+NIL valuations possess a property that makes them potentially more informative than traditional talent signals: they are set by third parties with financial incentives to get the valuation right. A collective committing half a million dollars to a college quarterback is not performing a ceremonial assessment. Its principals are estimating whether that quarterback's expected professional ceiling, brand trajectory, and current performance justify the expenditure. An apparel sponsor signing a basketball player is implicitly forecasting draft position, playing time, and long-term marketability. In this sense, NIL valuations aggregate the distributed knowledge of many informed, incentivized actors into a single observable number.
+
+This is meaningfully different from recruiting ratings, which are typically assigned by specialized analysts evaluating prospects at 16 or 17 years old, often on the basis of a few hours of observation at camps and combines. NIL valuations, by contrast, incorporate performance in actual college competition, are continuously revised as new information arrives, and are shaped by parties including collectives, sponsors, and agents who have direct financial exposure to being wrong. The hypothesis that NIL valuations carry information about professional potential is, in other words, grounded in plausible institutional logic, not merely convenient speculation.
+
+## Prior Literature and the Contribution of This Paper
+
+The economics of college athletics has attracted substantial scholarly attention, primarily in the context of athlete compensation and labor market structure. Sanderson and Siegfried (2015) provide a comprehensive examination of the economic case for paying college athletes, documenting the structural gap between athlete compensation and the revenue their labor generates, which is the foundational inequity that NIL policy ultimately began to address. In a related vein, research on professional draft markets has shown that even sophisticated, well-resourced evaluators make systematic errors in talent assessment: Massey and Thaler (2013) demonstrate that NFL teams consistently overvalue early draft picks relative to their actual performance contribution, a finding that underscores both the inherent difficulty of prospect evaluation and the potential value of independent market signals that are not subject to the same institutional biases.
+
+Scholarship focused specifically on the NIL era remains nascent and has concentrated overwhelmingly on legal and policy dimensions. For example, the constitutional questions raised by *NCAA v. Alston* (2021), the equity implications of NIL income distribution across gender and sport, and the regulatory architecture required to govern collective activity are all prominent in current literature. The empirical question of whether NIL market prices encode predictive information about professional athletic outcomes, and whether they do so independently of established scouting mechanisms, has not to our knowledge been formally examined in the literature. This paper provides a first analysis of that question, contributing to the sports economics literature on talent evaluation while introducing NIL valuations as a subject of empirical inquiry in their own right.
+
+# Data
+
+## College NIL Valuations
+
+Our primary NIL dataset covers the top athletes by On3 NIL valuation for the 2024--25 academic year, comprising `r nrow(top40 %>% filter(Sport == "Football"))` football players and `r nrow(top40 %>% filter(Sport == "Basketball"))` basketball players (`r nrow(top40)` total), all from the four major power conferences (SEC, Big Ten, ACC, and Big 12). Valuations span from $1.5 million to $5.4 million; recruiting ratings range from 81 to 100 on the On3 composite scale; social following ranges from under 2,000 to 3.7 million (On3 Sports, 2025). Because On3's algorithm is proprietary and actual deal amounts are not publicly verified, we treat these figures throughout as market-perceived valuations that we elaborate on in the Limitations section.
+
+## NBA Draft Classes
+
+Our NBA performance dataset covers `r nrow(nba)` players from the 2022 and 2023 draft classes, for each of whom we observe NIL valuation at the time of the draft, recruiting rating, draft pick number, and professional performance across three seasons. We employ two standard advanced metrics as outcomes: Box Plus/Minus (BPM), which estimates a player's per-100-possession contribution relative to a league-average replacement, and Win Shares per 48 minutes (WS/48; Basketball Reference, n.d.). BPM is our primary outcome given its better-established stability properties in the early-career literature; WS/48 serves as a secondary check.
+
+## NFL Draft Classes
+
+Our NFL dataset covers `r nrow(nfl)` players from the 2022 and 2023 draft classes across four position groups: QB, Skill (WR/RB/TE), Defense, and Offensive Line. Professional performance is measured by Pro Football Reference's Approximate Value (AV), a position-adjusted composite designed to enable cross-positional comparisons (Pro Football Reference, n.d.). The QB subgroup contains only `r nfl %>% filter(position == "QB") %>% nrow()` players, a sample too small for reliable inference; we note this throughout and treat any QB-specific observations as illustrative rather than statistical.
+
+## NCAA Participation Data
+
+To examine whether NIL has reshaped the geographic distribution of collegiate athletic talent, we draw on EADA (Equity in Athletics Disclosure Act) filings, a federally mandated annual disclosure that requires all Division I institutions to report athletic participation counts by sport and gender (U.S. Department of Education, Office of Postsecondary Education, 2024). Our sample covers `r length(unique(eada[["Institution Name"]]))` Division I FBS institutions across `r length(unique(eada[["State CD"]]))` states from 2019 to 2023, providing two pre-NIL years and two post-NIL years for a difference-in-differences design.
+
+All data and replication code for this paper are publicly available at Mittal and Goldwasser (2026).
+
+# What Drives NIL Valuation?
+
+## The Primacy of Position
+
+```{r fig-position-premium, fig.cap="Median NIL valuation by position among the top-40 college athletes (2024-25 season). Source: On3 Sports.", fig.height=5.5, fig.width=8.5}
+pos_sum <- top40 %>%
+  group_by(Position, Sport) %>%
+  summarise(n = n(), median_nil = median(nil), .groups = "drop") %>%
+  mutate(label = paste0(Position, " (n=", n, ")"))
+
+ggplot(pos_sum, aes(x = reorder(label, median_nil), y = median_nil / 1e6, fill = Sport)) +
+  geom_col(width = 0.7, alpha = 0.9) +
+  geom_text(aes(label = paste0("$", round(median_nil / 1e6, 1), "M")),
+            hjust = -0.1, size = 3.5) +
+  coord_flip() +
+  scale_fill_manual(values = c("Football" = "#1B4F8A", "Basketball" = "#E8A838")) +
+  scale_y_continuous(labels = scales::dollar_format(suffix = "M"), limits = c(0, 3.9)) +
+  labs(
+    title    = "Position Drives NIL Value More Than Any Other Factor",
+    subtitle = "Top 40 college athletes by NIL valuation, 2024-2025",
+    x = NULL, y = "Median NIL Valuation", fill = "Sport"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(plot.title = element_text(face = "bold"), legend.position = "bottom")
+```
+
+The most structurally consistent pattern in the top-40 data is the dominance of position over every other observable characteristic. As Figure 1 shows, small forwards in basketball command the highest median valuations at $2.95 million. This is a reflection of the position's unique combination of size, versatility, and narrative centrality in how the sport is marketed. In football, quarterbacks and wide receivers lead at $2.2 million and $2.25 million respectively, while offensive linemen and corner backs anchor the bottom of the distribution despite frequently carrying higher draft values than the skill positions above them.
+
+This pattern reflects a structural feature of the NIL market that distinguishes it from purely athletic labor markets: NIL rewards visibility and narrative legibility, not just ability. Quarterbacks touch the ball on every offensive snap and carry the franchise identity of their programs; sponsors and collectives are not simply investing in athletic talent but in the attention economy that talent commands. Offensive linemen, however crucial to winning, operate largely outside the frame of public sports storytelling. The NIL market is therefore best understood not as a pure talent exchange but as a *visibility-weighted* talent market, a distinction with real consequences for how its signals should be interpreted when applied to professional outcomes.
+
+## Social Media Following Does Not Price Elite Athletic Talent
+
+A widely held intuition about the NIL market is that it functions primarily as a social media monetization vehicle. Followers beget valuations and athletes with large platform audiences will naturally command the highest prices. The top-40 data challenges this assumption substantially. The correlation between social media following and NIL valuation among these athletes is r = `r round(cor_social_nil, 3)`, statistically and practically indistinguishable from zero and signed mildly negative. Recruiting rating fares only marginally better at r = `r round(cor_rating_nil, 3)` (see Appendix, Table 5). A fully specified OLS model predicting log-NIL from log-social following, recruiting rating, sport, and power conference membership explains only `r round(summary(top40_m)$r.squared * 100, 1)`% of observed variation, with no individual predictor approaching statistical significance (see Appendix, Table 6).
+
+The interpretation here is not that social media is irrelevant to the NIL market in general. For non-elite athletes that may not be in the upper echelon of their sport, follower counts may well matter considerably. Rather, among the top 40 college athletes, everyone has sufficient prominence and athletic credibility that raw audience metrics no longer discriminate. At this stratum, valuations appear to be determined by the same holistic assessments that well-informed collectives and national sponsors actually make: the athlete's competitive trajectory, the institutional marketing power of their program, their positional market value, and a set of narrative and reputational factors that aggregate sources of information we cannot directly observe. This finding strengthens the interpretation of NIL valuations as genuine market assessments rather than social media metrics in disguise.
+
+# Does NIL Predict Professional Success?
+
+## The NBA Case
+
+If NIL valuations encode real information about athletic potential, that information should be detectable in subsequent professional performance which we test in our basketball analysis. The NBA is a 30-team league in which all players compete under a common set of rules, advanced metrics are well-established and publicly available, and positional fluidity is sufficient that cross-player comparisons are relatively meaningful. We use BPM as our primary outcome, with WS/48 as a secondary check; both are available for any player who logs meaningful minutes, avoiding the selection problems that plague NFL performance measurement.
+
+Figure 2 presents a first look at the relationship by dividing the 50-player sample into quartiles by NIL valuation and plotting average 3-year BPM within each group. Players in the top NIL quartile (averaging $`r round(nba %>% filter(nil_quartile == 4) %>% pull(nil_value) %>% mean() / 1e3)`K) posted an average BPM of +`r round(nba %>% filter(nil_quartile == 4) %>% pull(avg_bpm_3yr) %>% mean(), 2)`, placing them, on average, in the above-average tier for professional contribution. Players in the three lower quartiles all averaged below zero. The pattern is monotone at the extremes, though the Q1/Q2 inversion visible in the figure is instructive: those groups are confounded by draft position, since Q2 players averaged pick `r round(nba %>% filter(nil_quartile == 2) %>% pull(draft_pick) %>% mean(), 1)` versus Q1's pick `r round(nba %>% filter(nil_quartile == 1) %>% pull(draft_pick) %>% mean(), 1)`, meaning they faced systematically harder conditions for early career performance. This is because players who are picked later go to teams that are already competing for championships and may have trouble finding immediate playing time. The aggregate pattern motivates a more rigorous decomposition, to which we now turn.
+
+```{r fig-quartile, fig.cap="Average 3-year NBA Box Plus/Minus (BPM) by college NIL valuation quartile. Error bars show 95% confidence intervals. BPM = 0 represents a league-average player. Average draft pick is shown within each bar to contextualize performance expectations. 2022-23 draft classes, N = 50.", fig.height=5, fig.width=7.5}
+q_summary <- nba %>%
+  group_by(nil_quartile, nil_q_label) %>%
+  summarise(
+    n       = n(),
+    avg_nil = mean(nil_value),
+    avg_bpm = mean(avg_bpm_3yr),
+    se_bpm  = sd(avg_bpm_3yr) / sqrt(n()),
+    avg_pick = mean(draft_pick),
+    .groups = "drop"
+  )
+
+ggplot(q_summary, aes(x = nil_q_label, y = avg_bpm, fill = nil_q_label)) +
+  geom_col(width = 0.6, alpha = 0.9) +
+  geom_errorbar(aes(ymin = avg_bpm - 1.96 * se_bpm,
+                    ymax = avg_bpm + 1.96 * se_bpm),
+                width = 0.2, linewidth = 0.7) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray40") +
+  geom_text(aes(label = paste0("n=", n, "\nAvg pick: ", round(avg_pick))),
+            vjust = ifelse(q_summary$avg_bpm >= 0, -0.5, 1.5), size = 3.2) +
+  scale_fill_manual(values = c("#d4e6f1", "#7fb3d3", "#2980b9", "#1a5276")) +
+  scale_y_continuous(limits = c(-3.5, 2.5)) +
+  labs(
+    title    = "Higher NIL Valuation Predicts Better NBA Performance",
+    subtitle = "Average BPM by college NIL quartile, 2022-2023 draft classes",
+    x = "NIL Valuation Quartile", y = "Avg BPM (First Three Seasons)",
+    caption  = "BPM > 0 = above-average player. Average draft pick shown within each bar."
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "none", plot.title = element_text(face = "bold"))
+```
+
+## NIL vs. Recruiting Rankings vs. Draft Position
+
+A natural way to assess the value of NIL as a predictive instrument is to compare its standalone explanatory power against the traditional metrics that dominate talent assessment. Figure 3 presents this comparison directly, reporting the R-squared from separate OLS regressions in which each predictor is entered alone, then all three are combined.
+
+```{r fig-horserace, fig.cap="R-squared (proportion of variance in 3-year NBA BPM explained) for each predictor specification. Each bar represents a separate OLS regression. 2022-23 NBA draft classes, N = 50.", fig.height=4.5, fig.width=8.5}
+horse_race <- tibble(
+  Model  = c("Recruiting Rating only", "NIL Valuation only",
+             "Draft Pick only", "NIL + Draft Pick + Rating",
+             "NIL + Draft Pick +\nRating + Class Year"),
+  R2     = c(summary(nba_m_rating)$r.squared, summary(nba_m_nil)$r.squared,
+             summary(nba_m_pick)$r.squared,   summary(nba_m_all)$r.squared,
+             summary(nba_m_full)$r.squared)
+) %>%
+  mutate(Model      = fct_inorder(Model),
+         pct        = paste0(round(R2 * 100, 1), "%"),
+         group      = if_else(str_detect(Model, "only"), "Single predictor", "Combined"),
+         lbl_hjust  = if_else(R2 < 0.02, -0.15, 1.25),
+         lbl_color  = if_else(R2 < 0.02, "#1a5276", "white"))
+
+ggplot(horse_race, aes(x = fct_rev(Model), y = R2, fill = group)) +
+  geom_col(width = 0.65, alpha = 0.9) +
+  geom_text(aes(label = pct, hjust = lbl_hjust, color = lbl_color),
+            fontface = "bold", size = 3.8) +
+  scale_color_identity() +
+  coord_flip() +
+  scale_fill_manual(values = c("Single predictor" = "#2980b9", "Combined" = "#1a5276")) +
+  scale_y_continuous(labels = scales::percent, limits = c(0, 0.18)) +
+  labs(
+    title    = "NIL Rivals the NBA Draft — and Vastly Outperforms Recruiting Rankings",
+    subtitle = "R-squared for predicting 3-year NBA BPM, each specification",
+    x = NULL, y = "R-squared", fill = NULL,
+    caption  = "2022-2023 NBA draft classes; N = 50"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom", plot.title = element_text(face = "bold"),
+        axis.text.y = element_text(size = 9.5))
+```
+
+The results are instructive on multiple dimensions. As mentioned earlier, recruiting rating is the metric that dominates the public discourse around college athletic talent evaluation, and upon which programs spend considerable resources. However, it explains only `r round(summary(nba_m_rating)$r.squared * 100, 1)`% of variance in NBA performance, a figure statistically indistinguishable from zero. This is perhaps the paper's sharpest descriptive finding: the consensus metric for assessing college athletic talent carries effectively no standalone predictive power for professional outcomes in our sample. Draft position, which reflects the collective judgment of thirty NBA front offices operating with substantially more information than recruiting analysts possess, explains `r round(summary(nba_m_pick)$r.squared * 100, 1)`%. NIL valuation, determined entirely independently by a market of sponsors and collectives, explains `r round(summary(nba_m_nil)$r.squared * 100, 1)`% which is virtually identical to the draft, despite being set by actors with no formal scouting apparatus.
+
+The convergence of these two independently determined valuations on similar explanatory power is the paper's central empirical observation. It suggests that NBA front offices and the NIL market, operating through entirely different mechanisms and with different institutional objectives, are responding to the same underlying signal: genuine information about athletic quality that is being priced into both markets simultaneously.
+
+## The NIL Effect Conditional on Draft Position
+
+That NIL and draft pick explain similar amounts of variance does not, on its own, establish that NIL conveys information *beyond* what front offices already know. Since NIL valuations and draft picks are correlated, the pattern in Figure 2 could simply reflect that both are imperfect proxies for the same underlying talent. The more demanding test is whether NIL predicts performance among players who were drafted at comparable positions. Figure 4 addresses this through a partial regression: draft pick is first regressed out of both log(NIL) and BPM, and the resulting residuals are plotted against each other. What this isolates is the NIL-BPM relationship that exists among players the NBA valued equivalently; specifically, the portion of NIL's predictive content that does not operate through draft consensus.
+
+```{r fig-partial, fig.cap="Partial regression of BPM on NIL valuation after removing the effect of draft pick from both variables. A positive slope indicates that among players drafted at equivalent positions, those with higher NIL valuations had better professional outcomes. Player labels are included to allow individual-level interpretation. 2022-23 NBA draft classes, N = 50.", fig.height=6.5, fig.width=9}
+ggplot(nba_resid, aes(x = resid_nil, y = resid_bpm)) +
+  geom_point(aes(color = draft_round_f, size = nil_value), alpha = 0.85) +
+  geom_smooth(method = "lm", se = TRUE, color = "black", linewidth = 0.8) +
+  geom_text_repel(aes(label = player), size = 2.7, max.overlaps = 22,
+                  segment.color = "gray65", segment.size = 0.3) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray50") +
+  annotate("text", x = Inf,  y = Inf,  label = "Outperformed\nexpectations",
+           hjust = 1.1, vjust = 1.3, size = 3, color = "gray45", fontface = "italic") +
+  annotate("text", x = -Inf, y = -Inf, label = "Underperformed\nexpectations",
+           hjust = -0.1, vjust = -0.5, size = 3, color = "gray45", fontface = "italic") +
+  scale_color_manual(values = c("1" = "#1B4F8A", "2" = "#E8A838"),
+                     labels = c("Round 1", "Round 2")) +
+  scale_size_continuous(range = c(2, 6), guide = "none") +
+  labs(
+    title    = "Was the NIL Market Right?",
+    subtitle = "Among players drafted at the same spot, higher NIL players performed better",
+    x        = "NIL valuation residual (draft pick effect removed)",
+    y        = "BPM residual (draft pick effect removed)",
+    color    = "Draft Round",
+    caption  = "Both axes are residuals from regressions on draft_pick only."
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "bottom", plot.title = element_text(face = "bold"))
+```
+
+The slope remains positive and statistically significant after removing draft position (b = `r round(coef(nba_m_full)["log_nil"], 2)`, p = `r round(summary(nba_m_full)$coefficients["log_nil", 4], 3)`). In practical terms, among players selected at comparable draft positions, each doubling of NIL valuation is associated with approximately `r round(coef(nba_m_full)["log_nil"] * log(2), 2)` additional points of BPM (derived as the log(NIL) coefficient of `r round(coef(nba_m_full)["log_nil"], 3)` multiplied by log(2) = 0.693), a difference that, at the margins of professional basketball careers, can separate a rotation player from a starter.
+
+The individual players annotated in Figure 4 provide case-study evidence that enriches the aggregate pattern. Chet Holmgren (pick 2, $256K NIL) and Paolo Banchero (pick 1, $312K NIL) sit in the upper-right quadrant, their valuations accurately anticipating professional performance that ranked among the best in their class. Dereck Lively II (pick 12, $318K NIL) is a subtler case: his NIL substantially exceeded what his draft position alone would have predicted, and his professional performance confirmed that excess, producing a BPM residual of +3.2. In each of these cases, the NIL market appears to have captured something that draft position did not fully price. Walker Kessler (pick 22, $76K NIL) and Trayce Jackson-Davis (pick 57, $88K NIL) occupy the opposite configuration: both were significantly undervalued by the NIL market relative to their eventual professional contributions, Kessler emerging as one of the most disruptive defensive centers in his class and Jackson-Davis producing the largest positive BPM residual in the dataset. Their cases are illustrative of the market's residual inefficiency, particularly at lower NIL values where information is sparser. Patrick Baldwin Jr. (pick 28, $176K NIL) and Jalen Hood-Schifino (pick 17, $188K NIL), by contrast, attracted NIL valuations that substantially exceeded their eventual professional output, suggesting that physical upside and program prestige can produce inflated market assessments that subsequent performance fails to validate.
+
+```{r market-table}
+market_tbl <- nba %>%
+  mutate(
+    resid_nil = resid(lm(log_nil     ~ draft_pick, data = nba)),
+    resid_bpm = resid(lm(avg_bpm_3yr ~ draft_pick, data = nba))
+  ) %>%
+  arrange(resid_bpm) %>%
+  select(Player = player, `NIL Value` = nil_value, `Draft Pick` = draft_pick,
+         `Avg BPM` = avg_bpm_3yr, `BPM Residual` = resid_bpm) %>%
+  mutate(
+    `NIL Value`    = paste0("$", formatC(`NIL Value`, format = "f", digits = 0, big.mark = ",")),
+    `Avg BPM`      = round(`Avg BPM`, 2),
+    `BPM Residual` = round(`BPM Residual`, 2)
+  )
+
+bottom5 <- head(market_tbl, 5)
+top5    <- tail(market_tbl, 5) %>% arrange(desc(`BPM Residual`))
+
+bind_rows(
+  bottom5 %>% mutate(Verdict = "Underperformed"),
+  top5    %>% mutate(Verdict = "Outperformed")
+) %>%
+  select(Verdict, everything()) %>%
+  kable(
+    caption = "Players whose professional BPM most diverged from NIL-implied expectations, after controlling for draft pick. BPM Residual reflects performance relative to what draft position alone would predict. Verdict: Underperformed = high NIL, low BPM residual; Outperformed = low NIL, high BPM residual.",
+    booktabs = TRUE, linesep = ""
+  )
+```
+
+## Robustness
+
+Given the sample size of 50 players and a primary p-value of `r round(summary(nba_m_full)$coefficients["log_nil", 4], 3)`, we subject the core finding to three robustness checks before drawing conclusions.
+
+Restricting the sample to the 2022 draft class only (N = `r nrow(nba_2022)`) (which benefits from three complete seasons of career data versus two for the 2023 class) actually strengthens the result: the NIL coefficient rises to b = `r round(coef(nba_m_2022)["log_nil"], 2)` (p = `r round(summary(nba_m_2022)$coefficients["log_nil", 4], 3)`) and R-squared increases to `r round(summary(nba_m_2022)$r.squared * 100, 1)`%. The fact that the signal intensifies in the class with more complete data is consistent with a genuine underlying relationship rather than an artifact of the specific sample construction. Excluding picks 1 through 3, a specification that removes Banchero, Holmgren, and Jabari Smith Jr. from the analysis, renders the NIL coefficient insignificant, indicating that the market's predictive accuracy is concentrated at the top of the distribution, where the density of information and the sophistication of market participants are both highest. Finally, a non-parametric bootstrap over 2,000 resampled datasets yields a 95% confidence interval for the NIL coefficient of [`r round(boot_ci[1], 2)`, `r round(boot_ci[2], 2)`], consistent with the parametric interval derivable from the standard errors in Table 2 (approximately [0.18, 5.49]). The two methods agree closely; the minor difference reflects the bootstrap's relaxation of normality assumptions rather than any substantive disagreement. Both intervals are wide, reflecting genuine uncertainty under small-sample conditions, but both lie entirely above zero, confirming that the direction of the relationship is not in doubt even when point estimates vary substantially across resamples.
+
+## The NFL: A Structurally Informative Null
+
+In contrast to the NBA results, log(NIL) shows no statistically significant association with Approximate Value across any of the four NFL model specifications (p = `r round(summary(nfl_m4)$coefficients["log_nil", 4], 2)` in the fully specified model with position group and year fixed effects; Figure 5).
+
+```{r fig-nfl-coef, fig.cap="OLS coefficient on log(NIL valuation) across four model specifications predicting NFL Approximate Value (AV). Points show point estimates; horizontal bars show 95% confidence intervals. The dashed line at zero indicates no effect. 2022-23 NFL draft classes, N = 80.", fig.height=3.8, fig.width=8}
+nfl_models <- list(
+  "Bivariate"                    = nfl_m1,
+  "+ Draft Pick"                 = nfl_m2,
+  "+ Draft Pick + Rating + Year" = nfl_m3,
+  "+ Position Group (Full)"      = nfl_m4
+)
+
+nfl_coef_tbl <- map_dfr(nfl_models, tidy, .id = "Model") %>%
+  filter(term == "log_nil") %>%
+  mutate(Model = fct_inorder(Model))
+
+ggplot(nfl_coef_tbl, aes(x = estimate, y = fct_rev(Model))) +
+  geom_point(size = 3.5, color = "#1B4F8A") +
+  geom_errorbarh(aes(xmin = estimate - 1.96 * std.error,
+                     xmax = estimate + 1.96 * std.error),
+                 height = 0.25, color = "#1B4F8A") +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray40") +
+  labs(
+    title    = "NIL Valuation Does Not Predict NFL Approximate Value",
+    subtitle = "NIL coefficient across model specifications; outcome = Approximate Value (AV)",
+    x = "Coefficient on log(NIL Valuation)", y = NULL,
+    caption  = "2022-2023 NFL draft classes; N = 80. Bars = 95% confidence intervals."
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(plot.title = element_text(face = "bold"))
+```
+
+This result is informative rather than merely negative. Three structural features of the NFL distinguish it from the NBA and provide a principled account of the divergence. First, positional heterogeneity in the NFL is extreme in a way that the NBA's positional fluidity is not: a cornerback and a center both accumulate AV, but through mechanisms so different that even within-position-group fixed effects leave substantial residual noise in cross-player comparisons. Second, career-to-date AV for players entering the league in 2022--2023 is still a partial record; quarterbacks who spend their first two years behind a veteran starter, a common development pathway, will accumulate minimal AV irrespective of their talent ceiling. Third, the position where NIL's predictive signal would be most theoretically compelling, the NFL quarterback subgroup, given QBs' disproportionate NIL market share is represented by only four players in our data, a sample too small for any meaningful inference. Taken together, these features suggest that the NFL's null result reflects structural measurement challenges rather than an absence of any underlying relationship; a longer career window and a richer position-level dataset would be necessary to test the hypothesis adequately.
+
+# The Tax State Question: A Surprising Null
+
+Among the more frequently discussed implications of the NIL era has been the potential financial advantage accruing to schools in states with no personal income tax. Florida, Texas, Tennessee, Washington, Nevada, South Dakota, Wyoming, Alaska, and New Hampshire impose no state income tax on earned income, meaning that an athlete at, say, the University of Texas retains a meaningfully larger share of NIL earnings than an otherwise identical athlete at Ohio State, where the marginal state tax rate reaches nearly 4%. At the highest NIL valuations, the annual after-tax difference between a Texas school and an Ohio school could approach $200,000, a figure that exceeds what many professional athletes earn in their first contract year.
+
+The hypothesis that this financial geography should reshape athlete decision-making after 2021 is theoretically coherent. Students choosing between otherwise comparable offers might rationally weight the after-tax income differential, particularly as NIL values grow. Using EADA participation data for 134 Division I FBS institutions across 2019--2023, we find no evidence that this dynamic has materialized in aggregate athlete flows. No-income-tax states held `r round(notax_share_2019 * 100, 1)`% of total athlete participation in 2019 and `r round(notax_share_2023 * 100, 1)`% in 2023; the time series depicted in Figure 6 is essentially flat across the NIL transition, and a difference-in-differences specification with school and year fixed effects yields no statistically significant treatment effect (Table 7).
+
+```{r fig-tax, fig.cap="Share of total Division I FBS athlete participation in no-income-tax states vs. income-tax states, 2019-2023. The dashed line marks the introduction of NIL rules in July 2021. No discernible shift in athlete distribution is visible following NIL's introduction.", fig.height=4, fig.width=7.5}
+eada_sum %>%
+  mutate(group = if_else(no_income_tax == 1, "No income tax states", "Income tax states")) %>%
+  ggplot(aes(x = `Survey Year`, y = share, color = group, group = group)) +
+  geom_line(linewidth = 1.2) +
+  geom_point(size = 3) +
+  geom_vline(xintercept = 2021, linetype = "dashed", color = "gray40") +
+  annotate("text", x = 2021.1, y = 0.85, label = "NIL begins\n(July 2021)",
+           size = 3, hjust = 0, color = "gray40", fontface = "italic") +
+  scale_y_continuous(labels = scales::percent, limits = c(0, 1)) +
+  scale_color_manual(values = c("No income tax states" = "#1B4F8A",
+                                "Income tax states"    = "#E8A838")) +
+  labs(
+    title    = "No Geographic Shift Toward Tax-Advantaged States Post-NIL",
+    subtitle = "Share of D-I FBS athletes by state income tax status, 2019-2023",
+    x = NULL, y = "Share of total athletes", color = NULL,
+    caption  = "Source: EADA government filings. 134 institutions, 41 states."
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "bottom", plot.title = element_text(face = "bold"))
+```
+
+Several mechanisms are consistent with this null. Program prestige, coaching relationships, proximity to home, and the competitive landscape of a conference are established determinants of recruiting decisions with decades of institutional inertia behind them; a marginal tax differential of 5--9 percentage points may simply not carry enough weight relative to these factors to shift aggregate participation patterns over a four-year window. It is also possible that the effect is real but operating at a level of resolution our data cannot detect: EADA captures participation counts, not the quality-weighted distribution of talent, and a shift concentrated among the very highest-NIL athletes where the tax differential is largest might be invisible in aggregate roster numbers. Regardless of mechanism, the null finding offers meaningful reassurance for competitive balance concerns: whatever tax-geography advantages exist in the NIL era, they have not yet produced a measurable consolidation of athletic talent in financially advantaged states.
+
+# Applied Implications
+
+## Talent Assessment and Draft Models
+
+The finding that NIL valuation rivals draft pick in predicting NBA performance while being determined independently by a completely different set of market actors suggests that NIL represents an underutilized signal in formal talent assessment frameworks. At the point of drafting, a player's NIL valuation is publicly available, requires no proprietary data infrastructure, and, in our sample, carries predictive content comparable to the draft board itself. The incremental value of adding NIL to an existing draft model that already incorporates pick number is relatively modest in terms of explained variance, but the independence of the signal (it is generated by the market rather than front office signals) means it is unlikely to be fully collinear with existing scouting information and may capture dimensions of player quality that internal evaluations systematically miss.
+
+More provocatively, the *divergence* between NIL and draft position may be more valuable than either signal alone. Players like Walker Kessler and Trayce Jackson-Davis, both late picks with low NIL, represent cases where both the draft and the NIL market undervalued underlying talent; their proximity in this respect, rather than their divergence, is arguably what the market missed. Conversely, identifying players whose NIL substantially exceeds their draft expectation might flag athletes whose market-perceived upside outpaces what front-office consensus is willing to act on. This gap-based screening logic is speculative given our sample size, but it represents a testable hypothesis as the universe of NIL-era draftees expands.
+
+## Implications for Collectives and Sponsors
+
+The absence of any correlation between social media following and NIL valuation among elite athletes (r = `r round(cor_social_nil, 3)`) has a direct practical implication for the sponsors and collectives who set these prices: follower-count optimization is, at the elite level, a poor proxy for the athletic and reputational qualities that actually move NIL markets. The NIL market at the top tier appears to be pricing a combination of athletic trajectory, positional visibility, program brand, and competitive context which are inputs that require more substantive evaluation than audience metrics alone. Collectives building NIL portfolios would be better served by analyses of position-level valuation consistency, competitive conference membership, and athletic performance trends than by social media audits.
+
+The position premium documented in Section 4 is also practically consequential. Quarterback and skill-position football players, and versatile forwards in basketball, command valuations that are structurally supported by the visibility mechanics of their respective sports; this premium is unlikely to erode as the market matures. Positions that lack narrative centrality — offensive linemen, defensive specialists — will continue to face a structural discount regardless of their actual athletic contributions, a feature of the NIL market that collectives should price explicitly rather than treat as inefficiency to be arbitraged.
+
+## Policy Considerations
+
+The NIL market currently operates with minimal transparency. Valuation estimates from platforms like On3 are proprietary algorithmic outputs, and actual deal amounts are rarely disclosed publicly. Athletes and their families, who must make consequential financial decisions based on NIL offers, have no independent mechanism for assessing whether the prices they are being offered reflect fair market value. Researchers studying the market's effects on competitive balance, talent distribution, and athlete welfare face similar opacity.
+
+A standardized disclosure framework, analogous to the EADA reporting mandate that has governed athletic participation data for three decades, would substantially improve the informational environment for all parties. Requiring schools, collectives, and third-party platforms to report NIL transactions above a defined threshold with appropriate athlete privacy protections would enable independent verification of market dynamics, support academic study of equity questions that are currently intractable, and give athletes the benchmarking information they need to negotiate effectively. The null result on tax-state geography suggests, meanwhile, that competitive balance concerns about geographic NIL advantages have not yet materialized; this is an argument for measured rather than preemptive regulatory intervention.
+
+# Limitations
+
+Several limitations constrain the scope of inference from these analyses, and we document them here both for transparency and to guide future research.
+
+The most fundamental is the nature of the NIL data itself. On3's valuation algorithm is proprietary, and the figures we analyze are estimates rather than verified earnings. We have argued throughout that these valuations are best understood as market-perceived assessments that are more akin to a financial price than a paycheck; this framing is justified by how such valuations are constructed and used in practice. Nevertheless, systematic discrepancies between estimated and actual deal amounts could bias our results in ways we cannot directly assess. All findings should be interpreted as evidence about the NIL market's *signaling* function rather than about athlete compensation.
+
+Sample size limits the precision and generalizability of our regression estimates. With N = 50 NBA and N = 80 NFL players across only two draft classes, our analyses are underpowered relative to the complexity of the models we estimate. The NBA flagship result (p = `r round(summary(nba_m_full)$coefficients["log_nil", 4], 3)`) is statistically significant but not comfortably so; the bootstrap confidence interval of [`r round(boot_ci[1], 2)`, `r round(boot_ci[2], 2)`] captures genuine uncertainty about the coefficient's magnitude. We interpret the consistency of direction across specifications and robustness checks as a more reliable guide to the true relationship than any single test statistic.
+
+A related concern is survivorship bias. Our NFL and NBA samples include only drafted players which are the athletes whom both the NIL market and professional leagues have already identified as valuable. The population of undrafted athletes, for whom NIL data may also exist, is excluded. Players such as Diego Pavia, who carried significant NIL valuations without a clear professional draft trajectory, represent exactly the cases this analysis cannot speak to. To the extent that NIL is predictive in part because it reflects the same talent assessments that drive draft decisions, our estimate of the NIL effect is potentially inflated by this selection. A complete test of NIL's predictive validity would require data on undrafted players and, ideally, some source of exogenous variation in NIL values that would permit causal rather than associational inference.
+
+Finally, career windows for the 2022--2023 classes remain short. BPM and AV both stabilize with larger playing-time samples; estimates for individual players, and the regression coefficients that aggregate them, will evolve as careers develop. The 2023 class in particular, with at most two seasons of data, adds noise that the robustness analyses suggest meaningfully attenuates the signal. Readers should treat our findings as a first empirical look at a relationship that will become sharper and may look different as five and ten years of NIL-era career data accumulate.
+
+# Conclusion
+
+NIL valuations represent a genuinely novel form of pre-professional talent assessment, one produced not by scouts or algorithms internal to a sports organization but by a distributed market of sponsors, collectives, and agents with financial stakes in accurate pricing. The central question this paper has pursued is whether that market, imperfect and newly formed as it is, nonetheless encodes meaningful information about athletic potential.
+
+For professional basketball, the answer appears to be yes. NIL valuation at the time of the draft explains roughly as much variance in three-year Box Plus/Minus as draft position does, and dramatically more than recruiting rankings, which carry essentially no predictive power in our sample. The relationship persists after conditioning on draft position, which means the NIL market is not simply tracking NBA front-office consensus but is generating an independent signal that survives the most demanding specification we can construct with available data. The player-level patterns that animate the regression results are legible: Chet Holmgren and Paolo Banchero were correctly priced; Walker Kessler and Trayce Jackson-Davis represent genuine mispricing that neither the NIL market nor the draft fully resolved; Patrick Baldwin Jr. and Jalen Hood-Schifino illustrate the upside-driven inflation that the market remains susceptible to.
+
+The NFL results, while negative, are structurally informative: the features of professional football that make NIL-to-performance prediction difficult (extreme positional heterogeneity, slow-developing career trajectories, the opacity of team-specific deployment decisions) are precisely the features that attenuate any market signal, not just NIL's. The null finding on tax-state geography is similarly informative rather than merely inconclusive: the NIL era has not produced the geographic consolidation of athletic talent that the financial geography hypothesis would predict, at least not on a timescale visible in four years of participation data.
+
+Taken together, these findings suggest that the NIL market deserves to be taken seriously as an instrument of talent valuation. However, they should not be viewed as a substitute for rigorous athletic evaluation, but as an independent signal that aggregates diverse market information and, in at least one sport and one class of outcomes, demonstrably outperforms the conventional alternatives.
+
+Several directions emerge naturally from this work. The most immediate is simply time: as the 2023 draft class accumulates a third and fourth season of career data, and as NIL-era draftees from 2024 and beyond enter the sample, the regression estimates will stabilize and the patterns identified here will either replicate or attenuate. A second direction concerns the NFL, where the null result reflects data constraints as much as any absence of signal; a position-level analysis with a larger sample and a longer career window would offer a more decisive test, particularly for quarterbacks. Third, the divergence between NIL valuation and draft position identified in Section 7 is itself worth modeling directly: if the gap between what the NIL market and NBA front offices think of a player is systematically predictive of subsequent performance, that would represent a genuinely actionable screening tool. Finally, the question of whether NIL valuations predict outcomes for undrafted players remains entirely open and would require either richer data access or a natural experiment in NIL policy variation to address credibly. Each of these extensions is tractable as the NIL market matures and the data infrastructure around it improves.
+
+# Acknowledgments {.unnumbered}
+
+LaTeX table formatting in the Statistical Tables appendix was produced with assistance from Claude (Anthropic, 2024).
+
+\newpage
+
+# Statistical Tables {.unnumbered}
+
+```{r appendix-nba, results='asis'}
+get_cell <- function(m, trm) {
+  td <- tidy(m) %>% filter(term == trm)
+  if (nrow(td) == 0) return(list(coef = "", se = ""))
+  stars <- case_when(td$p.value < 0.01 ~ "**", td$p.value < 0.05 ~ "*",
+                     td$p.value < 0.10 ~ ".", TRUE ~ "")
+  list(coef = paste0(round(td$estimate, 3), stars),
+       se   = paste0("(", round(td$std.error, 3), ")"))
+}
+
+terms_nba <- c("log_nil","draft_pick","rating","class_year2023","(Intercept)")
+labels_nba <- c("log_nil"="log(NIL Valuation)","draft_pick"="Draft Pick",
+                "rating"="Recruiting Rating","class_year2023"="Class Year 2023",
+                "(Intercept)"="Intercept")
+models_nba <- list(nba_m_nil, nba_m_all, nba_m_full)
+cols_nba   <- c("M1: NIL only","M2: NIL + Pick","M3: Full Model")
+
+rows <- lapply(terms_nba, function(trm) {
+  coef_row <- c(labels_nba[trm], sapply(models_nba, function(m) get_cell(m, trm)$coef))
+  se_row   <- c("",              sapply(models_nba, function(m) get_cell(m, trm)$se))
+  rbind(coef_row, se_row)
+})
+nba_tbl <- as.data.frame(do.call(rbind, rows), stringsAsFactors = FALSE)
+colnames(nba_tbl) <- c("Term", cols_nba)
+rownames(nba_tbl) <- NULL
+
+# Add N and R-squared rows
+nba_tbl <- bind_rows(nba_tbl,
+  data.frame(Term="N", `M1: NIL only`="50", `M2: NIL + Pick`="50", `M3: Full Model`="50",
+             check.names=FALSE),
+  data.frame(Term="R-squared",
+             `M1: NIL only`=as.character(round(summary(nba_m_nil)$r.squared,3)),
+             `M2: NIL + Pick`=as.character(round(summary(nba_m_all)$r.squared,3)),
+             `M3: Full Model`=as.character(round(summary(nba_m_full)$r.squared,3)),
+             check.names=FALSE))
+
+kable(nba_tbl,
+      caption = "Table 2. NBA BPM regressions. Standard errors in parentheses. . p<0.10, * p<0.05, ** p<0.01.")
+```
+
+```{r appendix-nfl, results='asis'}
+terms_nfl  <- c("log_nil","pick","rating","(Intercept)")
+labels_nfl <- c("log_nil"="log(NIL Valuation)","pick"="Draft Pick",
+                "rating"="Recruiting Rating","(Intercept)"="Intercept")
+models_nfl <- list(nfl_m1, nfl_m2, nfl_m3, nfl_m4)
+cols_nfl   <- c("M1: Bivariate","M2: +Pick","M3: +Pick+Rating+Year","M4: Full")
+
+rows_nfl <- lapply(terms_nfl, function(trm) {
+  coef_row <- c(labels_nfl[trm], sapply(models_nfl, function(m) get_cell(m, trm)$coef))
+  se_row   <- c("",              sapply(models_nfl, function(m) get_cell(m, trm)$se))
+  rbind(coef_row, se_row)
+})
+nfl_tbl <- as.data.frame(do.call(rbind, rows_nfl), stringsAsFactors = FALSE)
+colnames(nfl_tbl) <- c("Term", cols_nfl)
+rownames(nfl_tbl) <- NULL
+
+nfl_tbl <- bind_rows(nfl_tbl,
+  data.frame(Term="N",
+             `M1: Bivariate`="80",`M2: +Pick`="80",
+             `M3: +Pick+Rating+Year`="80",`M4: Full`="80", check.names=FALSE),
+  data.frame(Term="R-squared",
+             `M1: Bivariate`=as.character(round(summary(nfl_m1)$r.squared,3)),
+             `M2: +Pick`=as.character(round(summary(nfl_m2)$r.squared,3)),
+             `M3: +Pick+Rating+Year`=as.character(round(summary(nfl_m3)$r.squared,3)),
+             `M4: Full`=as.character(round(summary(nfl_m4)$r.squared,3)),
+             check.names=FALSE))
+
+kable(nfl_tbl,
+      caption = "Table 3. NFL AV regressions. Standard errors in parentheses. Year and position group FEs in M3/M4 omitted from display. . p<0.10, * p<0.05, ** p<0.01.")
+```
+
+```{r appendix-horserace, results='asis'}
+tibble(
+  Specification    = c("Recruiting Rating only","NIL Valuation only",
+                       "Draft Pick only","NIL + Draft Pick + Rating",
+                       "NIL + Draft Pick + Rating + Class Year"),
+  `R-squared`      = round(c(summary(nba_m_rating)$r.squared, summary(nba_m_nil)$r.squared,
+                              summary(nba_m_pick)$r.squared,  summary(nba_m_all)$r.squared,
+                              summary(nba_m_full)$r.squared), 3),
+  `Adj. R-squared` = round(c(summary(nba_m_rating)$adj.r.squared, summary(nba_m_nil)$adj.r.squared,
+                              summary(nba_m_pick)$adj.r.squared,  summary(nba_m_all)$adj.r.squared,
+                              summary(nba_m_full)$adj.r.squared), 3),
+  `NIL Coef.`      = c("---", as.character(round(coef(nba_m_nil)["log_nil"],3)),
+                        "---", as.character(round(coef(nba_m_all)["log_nil"],3)),
+                               as.character(round(coef(nba_m_full)["log_nil"],3))),
+  `NIL p-value`    = c("---", as.character(round(summary(nba_m_nil)$coef["log_nil",4],3)),
+                        "---", as.character(round(summary(nba_m_all)$coef["log_nil",4],3)),
+                               as.character(round(summary(nba_m_full)$coef["log_nil",4],3)))
+) %>%
+  kable(caption = "Table 4. Horse-race: R-squared for predicting 3-year NBA BPM. N = 50. --- = predictor not included in model.")
+```
+
+```{r appendix-top40-cor, results='asis'}
+top40 %>%
+  select(`NIL Valuation` = nil, `Social Following` = social, `Recruiting Rating` = Rating) %>%
+  cor(use = "pairwise.complete.obs") %>%
+  round(3) %>%
+  kable(caption = "Table 5. Pairwise correlations: NIL valuation, social media following, and recruiting rating among top college athletes.")
+```
+
+```{r appendix-top40, results='asis'}
+tidy(top40_m) %>%
+  mutate(
+    Term = recode(term,
+      "(Intercept)" = "Intercept",
+      "log_social"  = "log(Social Following)",
+      "Rating"      = "Recruiting Rating",
+      "football"    = "Football (vs. Basketball)",
+      "power_conf"  = "Power Conference"),
+    stars = case_when(p.value < 0.01 ~ "**", p.value < 0.05 ~ "*",
+                      p.value < 0.10 ~ ".", TRUE ~ ""),
+    Estimate  = paste0(round(estimate, 3), stars),
+    `Std. Error` = round(std.error, 3),
+    `p-value`    = round(p.value, 3)
+  ) %>%
+  select(Term, Estimate, `Std. Error`, `p-value`) %>%
+  kable(caption = paste0("Table 6. OLS: log(NIL Valuation) among top college athletes. N = ",
+                         nrow(top40 %>% filter(!is.na(log_social), !is.na(Rating))),
+                         ". R-squared = ", round(summary(top40_m)$r.squared, 3),
+                         ". . p<0.10, * p<0.05, ** p<0.01."))
+```
+
+```{r appendix-did, results='asis'}
+tidy(did_m) %>%
+  filter(term == "no_income_tax:post_nil") %>%
+  mutate(
+    Term = "No-tax State x Post-NIL",
+    stars = case_when(p.value < 0.01 ~ "**", p.value < 0.05 ~ "*",
+                      p.value < 0.10 ~ ".", TRUE ~ ""),
+    Estimate     = paste0(round(estimate, 4), stars),
+    `Std. Error` = round(std.error, 4),
+    `p-value`    = round(p.value, 3)
+  ) %>%
+  select(Term, Estimate, `Std. Error`, `p-value`) %>%
+  kable(caption = paste0("Table 7. DiD: effect of NIL introduction on log(total athletes) in no-tax states. ",
+                         "School and year FEs included but omitted. N = ", nrow(eada), ". ",
+                         ". p<0.10, * p<0.05, ** p<0.01."))
+```
+
+\newpage
+
+# References {.unnumbered}
+
+Anthropic. (2024). *Claude* [Large language model]. https://www.anthropic.com
+
+Basketball Reference. (n.d.). *Box Plus/Minus (BPM)*. Sports Reference LLC. https://www.basketball-reference.com/about/bpm2.html
+
+Massey, C., & Thaler, R. H. (2013). The loser's curse: Decision making and market efficiency in the NFL draft. *Management Science, 59*(7), 1479--1495. https://doi.org/10.1287/mnsc.1120.1657
+
+Mittal, V., & Goldwasser, M. (2026). *NIL as a talent signal: Replication code and data* [Data set]. GitHub. https://github.com/Varun121322/NIL-Signal-Project
+
+*NCAA v. Alston*, 594 U.S. 69 (2021).
+
+On3 Sports. (2025). *NIL valuation*. https://www.on3.com/nil/
+
+Pro Football Reference. (n.d.). *Approximate Value*. Sports Reference LLC. https://www.pro-football-reference.com/blog/index37a8.html
+
+Sanderson, A. R., & Siegfried, J. J. (2015). The case for paying college athletes. *Journal of Economic Perspectives, 29*(1), 115--138. https://doi.org/10.1257/jep.29.1.115
+
+Spence, M. (1973). Job market signaling. *The Quarterly Journal of Economics, 87*(3), 355--374. https://doi.org/10.2307/1882010
+
+U.S. Department of Education, Office of Postsecondary Education. (2024). *Equity in Athletics Data Analysis*. https://ope.ed.gov/athletics/

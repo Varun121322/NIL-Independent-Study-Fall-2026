@@ -1,0 +1,12 @@
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+modern-bayes/
+.claude/
+LastProject/.RData*
+.DS_Store
+# The Sideline license: no public redistribution
+The_Sideline_*.xlsx
+data/clean/
+output/
