@@ -1,0 +1,494 @@
+---
+title: "\\textcolor{navy}{Money Buys the Seed}"
+subtitle: "NIL Spending, Star Power, and March Madness in Men's College Basketball"
+author: "Varun Mittal"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output:
+  pdf_document:
+    number_sections: true
+    fig_caption: true
+    latex_engine: pdflatex
+fontsize: 11pt
+colorlinks: true
+linkcolor: navy
+citecolor: accent
+urlcolor: accent
+geometry: margin=1in
+header-includes:
+- \usepackage{booktabs}
+- \usepackage{float}
+- \usepackage{caption}
+- \usepackage{tcolorbox}
+- \tcbuselibrary{breakable}
+- \usepackage[sc]{mathpazo}
+- \linespread{1.06}
+- \usepackage{microtype}
+- \definecolor{navy}{HTML}{0D366B}
+- \definecolor{accent}{HTML}{2A78D6}
+- \definecolor{orangeacc}{HTML}{EB6834}
+- \usepackage{titlesec}
+- \titleformat{\section}{\Large\bfseries\sffamily\color{navy}}{\thesection}{0.8em}{}
+- \titleformat{\subsection}{\large\bfseries\sffamily\color{navy}}{\thesubsection}{0.8em}{}
+- \titlespacing*{\section}{0pt}{18pt}{8pt}
+- \usepackage{fancyhdr}
+- \setlength{\headheight}{14pt}
+- \pagestyle{fancy}
+- \fancyhf{}
+- \fancyhead[L]{\small\sffamily\color{navy}Money Buys the Seed}
+- \fancyhead[R]{\small\sffamily\color{gray}Fall 2026}
+- \fancyfoot[C]{\small\sffamily\thepage}
+- \renewcommand{\headrulewidth}{0.4pt}
+- \renewcommand{\headrule}{{\color{navy!40}\hrule width\headwidth height\headrulewidth}}
+- \captionsetup{font=small,labelfont={color=navy},format=plain,margin=1em}
+- \AtBeginDocument{\hypersetup{colorlinks=true,linkcolor=navy,urlcolor=accent,citecolor=accent}}
+- \tcbset{colback=navy!4,colframe=navy,coltitle=white,fonttitle=\sffamily,arc=2pt,boxrule=0.8pt}
+- \floatplacement{figure}{H}
+- \floatplacement{table}{H}
+---
+
+```{r setup, include=FALSE}
+# Click Knit in RStudio to rebuild paper.pdf. Figures and results are read from the project folder.
+root <- if (dir.exists("results")) getwd() else dirname(getwd())
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, fig.pos = "H",
+                      out.width = "92%", fig.align = "center")
+suppressMessages({ library(dplyr); library(knitr); library(kableExtra) })
+options(knitr.table.format = "latex")
+fig <- function(f) knitr::include_graphics(file.path(root, "figures", f), rel_path = FALSE)
+r <- function(f) read.csv(file.path(root, "results", f))
+pct <- function(x, d = 0) paste0(formatC(100 * x, format = "f", digits = d), "%")
+mny <- function(x) paste0("$", ifelse(x >= 1e6, paste0(formatC(x / 1e6, format = "f", digits = 1), "M"), paste0(round(x / 1e3), "K")))
+```
+
+\begin{center}
+\small Independent study, Duke University, Fall 2026. Advisors: Prof. Rebecca Steorts (Statistical Science) and Prof. Molly Goldwasser (Public Policy / Education).
+\end{center}
+
+\begin{abstract}
+Name, image, and likeness (NIL) payments have created an open labor market in men's college basketball, but player pay is rarely disclosed, so its relationship to competitive success is poorly understood. This paper examines whether NIL budgets and highly valued players are associated with team strength and NCAA tournament advancement. We combine estimated 2025-26 NIL budgets for 362 Division I programs with On3 player valuations and tournament results from 2022 to 2026, and fit Bayesian hierarchical and ordered-response models. Within conferences, a doubling of NIL budget is associated with an average increase of 3.7 points in adjusted efficiency margin (95\% credible interval: 2.7 to 4.8). Conditional on seed, we find no clear association between budget and advancement in the 2026 tournament. Teams with an On3 top-100 player, however, advance further than other teams with the same seed: a 4 seed with such a player has an estimated 56\% probability of reaching the Sweet 16, compared with 30\% without one. The team-strength estimate is unchanged when imputed budgets are excluded, but all budgets are estimates and the analysis is observational. To examine a related policy question, we also track player transfers. The share of power-conference minutes played by new transfers from smaller programs rose from 5\% in 2017-18 to 24\% in 2025-26, which raises the question of whether those programs should be compensated for developing players.
+\end{abstract}
+
+\newpage
+
+# Introduction
+
+Kentucky famously spent more on men's basketball NIL in 2025-26 than any program in the country, about \$22 million by The Sideline's estimate \cite{sideline}. In a tumultuous season, they earned a 7 seed and lost in the second round. On the other hand, Michigan spent roughly half that, about \$10.5 million, came into the tournament as a 1 seed with five players on On3's top-100 NIL list, and won the national championship \cite{on3,sref}. Uniquely, Tennessee was a school with high NIL spending, a low seed, and a deep tournament run. They were second in the country at spending \$18 million, but also reached the Elite Eight as a 6 seed.
+
+Stories like these are why this question deserves careful work rather than anecdotes. Since July 2021, when the NCAA stopped forbidding athletes from profiting from their name, image, and likeness, college basketball has become an open labor market with almost no public prices or information \cite{crs}. Collectives, boosters, brands, and now the schools themselves pay players to enroll, to stay, and to transfer \cite{crs,li}. Coaches talk about roster budgets the way general managers talk about payroll \cite{sweeney,skretta}. But there is no payroll ledger anyone outside a program can read.
+
+This paper asks three questions. First, does more NIL money buy a better team, and does it buy success in March? We separate the regular season, where talent compounds over 30-plus games, from the tournament, where single elimination is brutal and the seed already encodes most of what is known about a team \cite{boulier,jacobson}. Second, does it matter how the money is distributed: is a roster built around one or two highly valued stars different from one that spreads the money evenly? Third, as a separate policy question, what happens to the smaller programs that develop players who then leave for bigger ones?
+
+The honest starting point is that nobody outside the programs knows what any team pays its players. Schools do not disclose collective payments, players rarely do, and the valuations that circulate online are themselves models \cite{johnson,propublica}. We tried to build our own record from archived On3 player pages and found values for only 20% of rotation players; from 2024 on, most were not available. So the NIL analysis in this paper runs on estimates, and the reader should know exactly which kind. A disclaimer on the data that was available and the information we used in our analysis is below. 
+
+\begin{tcolorbox}[breakable,title=Where the NIL numbers in this paper come from]
+Market estimates, made by others. Program NIL budgets for 2025-26 come from The Sideline, which models them; they are not disclosed contracts \cite{sideline}. Player valuations come from On3, which also models them \cite{on3method}. We use these as published.\\[6pt]
+Gaps we filled ourselves. The Sideline did not cover 60 of the 362 Division I programs. We filled those budgets in with a statistical model based on each team's strength and conference. We also split every team's budget across its roster, player by player, using minutes, production, recruiting rank, and On3 rank. This gap-filling was done for this project with the help of a LLM (Claude, by Anthropic). These numbers are informed guesses, not observations. Every data file flags them, and no conclusion in this paper depends on them: each main result is shown with the filled-in teams removed.\\[6pt]
+A real-data check (Section 6). Because the NIL figures are estimates, we test them against the one complete spending record that does exist: what each school reports spending on its men's basketball program to the U.S. Department of Education \cite{eada}. That is program spending (coaches, staff, scholarships, travel, recruiting), not NIL money. It cannot replace the NIL data, but it can tell us whether the estimates are believable and whether our conclusions hold up when the dollars are real.
+\end{tcolorbox}
+
+The short version of what we find is that NIL money buys a better team: a doubling of a program's budget goes with about 3.7 more points of adjusted efficiency margin, and the estimate holds when the filled-in teams are dropped. It buys the seed, not March: once the seed is known, the budget adds nothing detectable to how far a team goes. Marketable stars are the exception, going deeper than their seed predicts across five tournaments. The estimates are in line with real program spending, and nine years of that spending tell the same story. For policy, we turn to player records, which do not depend on any NIL estimate. Power-conference programs now get 24% of their minutes from players who just moved up from smaller programs, compared with 5% in 2017-18, and we propose a fee that would pay the smaller programs for developing them. Finally, we make projections and state four hypotheses for the 2027 tournament before it is played, so that our findings can be tested on new data.
+
+# Background
+
+Before July 2021, an athlete who accepted payment for their name or likeness lost their eligibility \cite{li}. The Supreme Court's unanimous ruling in *NCAA v. Alston* (2021) and a wave of state laws ended that regime almost overnight \cite{crs,alston}. Boosters organized collectives that pooled donations and paid athletes, nominally for appearances and content \cite{li}. In practice, collectives became the recruiting budget \cite{li}. Combined with unlimited free transfer, the result is something close to free agency every spring \cite{skretta,dinich}.
+
+The settlement of *House v. NCAA*, approved on June 6, 2025, changed the plumbing again \cite{house}. Participating schools may now pay athletes directly, up to a cap of about \$20.5 million per school in 2025-26, rising roughly 4% a year (about \$21.3 million in 2026-27) \cite{ncsl,cscrev}. The cap covers the whole athletic department, so basketball competes with football for the same pool \cite{npr}. The settlement does not say how to split it. The benchmark most schools cite comes from the settlement's back-pay formula, roughly 75% football, 15% men's basketball, 5% women's basketball, and 5% all other sports \cite{wiley}. An Opendorse report put the Power Four average for men's basketball at 20.3% \cite{opendorse}. Some schools go far beyond that: Memphis said it would give men's basketball \$9 million in 2026-27 \cite{barnett}.
+
+Third-party NIL did not go away. Deals above \$600 are now reported to NIL Go, a clearinghouse run by the new College Sports Commission (CSC), which can reject deals that lack a valid business purpose or pay more than "similarly situated" athletes would get \cite{cscfaq}. In the first half of 2026, the CSC cleared about \$228 million in deals and denied about \$75 million \cite{schultz}. The settlement also replaced scholarship limits with roster limits (15 for men's basketball) \cite{cscroster}. So a program's basketball budget now has two streams: a capped stream the school pays, and an uncapped stream from third parties that the clearinghouse reviews. The policy debate is about whether to constrain either one, and how \cite{crs}.
+
+This paper builds on our Spring 2026 paper, *Priced Before the Draft*, which found that individual On3 valuations carry information about NBA performance beyond draft position, evidence that the NIL market prices talent and not just celebrity \cite{priced}. Here we move from players to teams. The closest academic work is a recent *Journal of Applied Sport Management* study of NIL valuations for 572 high-major men's players in 2023-24 \cite{stokowski}. It does not link program NIL spending to tournament outcomes.
+
+# Data
+
+Our outcomes are real records. Tournament results for 2022-2026 (seed, wins, and round reached for every team) come from Sports-Reference College Basketball \cite{sref}. Pre-tournament team strength comes from Barttorvik T-Rank \cite{torvik}. Our main measure is adjusted efficiency margin (adjEM): points per 100 possessions better than an average Division I team on a neutral floor, as of Selection Sunday. A 1 seed is typically around +30, a bubble team around +15.
+
+Program NIL budgets for 2025-26 are The Sideline's estimates of each school's men's basketball NIL spending (dataset delivered October 21, 2026), covering 305 schools, including essentially every tournament team \cite{sideline}. Three things about them matter. They are estimates: The Sideline models these figures, and they take only about 60 distinct values across 305 schools, so they are better at ranking programs than at pinning down dollars. Some may reflect hindsight: the file was compiled in fall 2026, and some of its notes cite 2026 results ("Michigan 2026 national champions"), so for four teams (Houston, Florida, Tennessee, Michigan) the budget may partly reflect what happened in March. We flag them and show every key result without them. And we filled in the rest: for the 60 Division I programs The Sideline did not cover, mostly small low-major schools, we predicted a budget from team strength and conference, using the relationship among the 302 programs it did cover. Because these predictions use team strength, the outcome we are studying, we drop them in robustness checks and treat them as uncertain in the measurement-error models. For the 2027 forecast we use The Sideline's separate 2026-27 player-level snapshot, summed to the program.
+
+Stars come from On3's ranked list of college basketball NIL valuations, which is also an estimate \cite{on3}. For each season from 2022 to 2026 we took the last estimates before Selection Sunday, kept enrolled college players, and matched them to tournament teams. A team "has a star" if at least one of its players was on the list: 139 of 340 tournament team-seasons. On3 values mix talent with marketability, so "star" here means a player the NIL market prices highly \cite{on3method}. That market signal is exactly what the policy question is about.
+
+We do not know what individual players were paid. To approximate how money is divided within a roster, we split each team's estimated budget among its players using a formula based on minutes, box plus-minus (BPM), recruiting rank, and On3 rank. These player amounts are our own estimates, not reported pay. We include the top player's estimated share as a control in our models, but we do not interpret its effect, because the formula uses BPM, which is also related to team strength. To study star players, we use the On3 list instead.
+
+For the policy analysis, we follow every Division I player from 2015-16 to 2025-26 using Barttorvik's player statistics \cite{torvik}. A player counts as an incoming transfer if the last team he played for, in either of the two previous seasons, was a different one. Looking back two seasons matters because many transfers before 2021 sat out a year \cite{ap}. Results are weighted by minutes played. These are real records, and no NIL estimate enters this part of the study.
+
+# Methods
+
+All models are Bayesian and fit with Gibbs samplers we wrote for this project, following Hoff \cite{hoff} and Rebecca Steorts's course materials for STA 360/602 at Duke \cite{steorts}. Each runs four chains. We report posterior means, 95% credible intervals, and the posterior probability that an effect is positive, written $P(>0)$. Convergence is checked with $\hat R$ \cite{gelman} and effective sample size, and every sampler was validated on simulated data before use.
+
+For team strength, program $i$ in conference $c$ follows
+$$\text{adjEM}_i = \alpha_{c} + \beta \log_2(\text{budget}_i) + \gamma\,\text{top share}_i + \varepsilon_i, \qquad \alpha_c \sim N(\mu, \tau^2),$$
+so $\beta$ is the gain from doubling the budget, comparing programs in the same conference. To ask whether budget predicts strength beyond what a program already was, a persistence model adds last season's rating: $\text{adjEM}_{i,2026} = a + \rho\,\text{adjEM}_{i,2025} + \beta_{1}\log_2(\text{budget}_i) + \delta\,\text{power}_i + \varepsilon_i$. Here $\beta_{1}$ is the one-season effect, and if budget advantages persist, the long-run effect is $\beta_{1}/(1-\rho)$.
+
+For March, round reached (First Four or R64 / R32 / Sweet 16 / Elite 8+) is ordinal. We model it with an ordered probit using latent-variable data augmentation \cite{albert}. Because upsets make tournament outcomes heavy-tailed, we also fit an ordered robit: a Student-$t$ link whose degrees of freedom are learned from the data \cite{liu}. Every March model conditions on seed, so a coefficient measures how a team does relative to its seed.
+
+The budgets are noisy, and noise in a predictor pulls its estimated effect toward zero \cite{gustafson}. We therefore treat the true log budget as unobserved \cite{richardson}, $\log_2 \text{budget}^{obs} = \log_2 \text{budget}^* + u$ with $u \sim N(0, \sigma_u^2)$, and re-estimate across $\sigma_u \in \{0, 0.25, 0.5, 0.75, 1\}$; $\sigma_u = 0.5$ means a typical estimate is off by a factor of about 1.4. To translate effects into dollars, we chain three posteriors (budget to strength, strength to seed, seed to Sweet 16 probability), carrying the full uncertainty through.
+
+# Results: what NIL money buys
+
+## Money buys a better team
+
+Across all of Division I in 2025-26, each doubling of a program's NIL budget goes with 3.7 more points of adjusted efficiency margin (95% interval 2.7 to 4.8), comparing programs within the same conference. That is roughly the distance between a bubble team and a 7 seed.
+
+The result does not depend on the numbers we filled in. The estimate stays at +3.7 whether we drop the 60 programs we imputed, the four programs whose budgets may reflect hindsight, or both. Errors in the budget estimates may also make the effect look smaller than it is: correcting for a moderate amount of error ($\sigma_u = 0.5$) gives +4.4 (3.0 to 5.7), and assuming more  error ($\sigma_u = 0.75$) gives +6.5 (this model gives +3.2 with no correction).
+```{r strength, fig.cap="NIL budgets and regular-season strength for 362 Division I programs, 2025-26. All budgets are estimates; green points are budgets we filled in ourselves. Sources: The Sideline, Barttorvik."}
+fig("01_money_buys_strength.png")
+```
+
+Is this just good programs attracting money? Partly. Controlling for each program's rating the season before, the budget effect shrinks to +2.1 per doubling (1.3 to 2.9), or +1.7 using only The Sideline's own estimates. Team strength carries over heavily from one year to the next ($\rho = 0.58$), so if a budget edge is sustained, the long-run effect is about +5.1 per doubling (3.4 to 6.8). The plain +3.7 sits between the one-season and the steady-state answers, which is where it should be.
+
+## Money buys the seed, not March
+
+A better team earns a better seed. Chaining budget to strength to seed to Sweet 16 odds, one doubling of NIL budget is worth about 1.8 seed lines:
+
+```{r dollar}
+d <- r("m4_what_a_dollar_buys.csv")
+kable(transmute(d, `Current seed` = seed, `Typical budget` = mny(median_budget), `P(Sweet 16) now` = pct(p_s16_base),
+                `Gain from doubling` = paste0("+", round(100 * p_s16_gain, 1), " pts"),
+                `Cost per seed line` = mny(cost_per_seed_line), `Cost per +1 pt of S16 odds` = mny(cost_per_pp_s16)),
+      booktabs = TRUE, linesep = "", caption = "What doubling a program's NIL budget buys, through team strength and seeding (estimated budgets).") |>
+  kable_styling(latex_options = c("hold_position", "scale_down", "striped"), stripe_color = "navy!6")
+```
+
+For an athletic director, the useful number is the last column: a point of Sweet 16 probability costs about half as much for a program already on the 2 to 4 seed line as for a bubble team, and a seed line costs \$3 million to \$6 million. These figures assume the budget slope is causal, so they are a planning benchmark, not a promise.
+
+Once the seed is set, though, the money has done its work. Holding seed fixed among the 68 teams in the 2026 tournament, the NIL budget barely separates teams: $P(>0)$ = 0.72. Even that faint signal comes from four teams, Houston, Florida, Tennessee, and Michigan, the same four whose budgets may reflect hindsight. Without them, the estimate is exactly zero ($P(>0)$ = 0.49). The robit model, which strongly prefers heavy tails, also puts it at zero ($P(>0)$ = 0.45).
+
+```{r seed, fig.cap="Tournament wins above what teams with the same seed typically win (2022-2026 average), by NIL budget, 2026 tournament. Seeds are in parentheses. Sources: The Sideline, Sports-Reference."}
+fig("03_march_seed_does_the_work.png")
+```
+
+```{r checks, fig.cap="Effect of doubling the NIL budget on how far a team advances, holding seed fixed (ordered probit, 95\\% intervals). The four teams dropped have budgets that may reflect hindsight. Sources: The Sideline, Sports-Reference."}
+fig("06_tourney_budget_effect_sample_checks.png")
+```
+
+The simplest reading is that money buys the seed. The selection committee sees a strong team, seeds it high, and the seed already contains what the money bought. Beyond the seed, a bigger NIL budget is not a March advantage we can detect.
+
+## Stars beat their seed
+
+Although total spending does not predict success beyond a team's seed, having a highly valued player does. Across five tournaments (2022 to 2026, 340 team-seasons), teams with at least one player on On3's top-100 NIL list before Selection Sunday advanced further than teams with the same seed and no such player:
+
+```{r stars-tab}
+s <- r("m4_star_s16_effect.csv")
+kable(transmute(s, Seed = seed, `No top-100 player` = pct(p_s16_no_star), `Top-100 player` = pct(p_s16_star),
+                Difference = paste0("+", round(100 * diff), " pts"), `90% interval` = paste0(round(100 * lo90), " to ", round(100 * hi90))),
+      booktabs = TRUE, linesep = "", caption = "Probability of reaching the Sweet 16, by seed and star status (ordered robit, 2022-2026).") |>
+  kable_styling(latex_options = c("hold_position", "striped"), stripe_color = "navy!6")
+```
+
+```{r starfig, fig.cap="Estimated chance of reaching the Sweet 16, with and without an On3 top-100 NIL player, 2022-2026 (340 team-seasons, ordered robit). Sources: On3, Barttorvik, Sports-Reference."}
+fig("08_star_effect_2022_2026.png")
+```
+
+An obvious objection is that stars simply play for better teams. The data suggest there is more to it than that. When we account for a team's strength entering the tournament as well as its seed, the star effect barely changes (0.63 on the latent scale, 95% interval 0.21 to 1.09, $P(>0)$ = 0.999). Depth also appears to matter more than a single superstar: each additional top-100 player is associated with a deeper run ($P(>0)$ = 1.00), while the added benefit of having a top-25 player is smaller and less certain ($P(>0)$ = 0.92). The champions fit the pattern. All five title winners from 2022 to 2026 (Kansas, UConn twice, Florida, and Michigan) had at least one top-100 player, as did 16 of the 20 Final Four teams. Those counts are not proof on their own, since 84% of teams seeded 1 through 4 also had a star, which is why we rely on the model instead.
+
+Why would stars matter in March when total spending does not? One plausible mechanism is that tournament games are short, tight, and often decided by late-game shot creation, exactly the skill the NIL market prices highest. Pinning that down needs player-level data we do not have, but would be an interesting future study. For now, the key finding is that how NIL talent is concentrated predicts March in a way the total budget does not.
+
+# Checking the NIL results against real program spending
+
+Everything in Section 5 rests on estimated NIL budgets, some of which we filled in ourselves. A skeptical reader should ask two things. Are the estimates believable at all? And would the conclusions survive if the dollars were real?
+
+There is no real NIL ledger to check against. There is a real program-spending ledger. Under the Equity in Athletics Disclosure Act (EADA), every college that participates in federal student aid programs and has varsity sports reports each sport's expenses to the U.S. Department of Education every year \cite{eadalaw}. For men's basketball, that covers coaching and staff salaries, athletic scholarships, travel, recruiting, equipment, and game-day operations \cite{eada}. As stated above, a disclaimer on this data is provided below. 
+
+\begin{tcolorbox}[colback=orangeacc!6,colframe=orangeacc]
+To be clear, this is not NIL money. It is what the school spends running its basketball program. Through 2024-25, schools could not pay players directly, so these filings contain essentially no player pay, and they never include collective or third-party NIL \cite{ncsl}. We use them because they are real, complete, and reported the same way by every school, every year.
+\end{tcolorbox}
+
+We downloaded the filings for 2016-17 through 2024-25, kept men's basketball at every Division I school, and linked each school to its game results: 3,152 program-seasons covering 364 programs. Because Barttorvik ratings are not available to us for the earlier seasons, the strength measure here is Sports-Reference's Simple Rating System (SRS): points per game better than an average team, adjusted for schedule \cite{srs}. One point of SRS is roughly 1.5 points of adjEM.
+
+## Are the NIL estimates believable?
+
+If The Sideline's estimates were mostly noise, they would not line up with what schools actually report spending, but the two track each other closely. Across the 284 programs with both figures, the log correlation between estimated 2025-26 NIL budgets and reported 2024-25 program spending is 0.88. In other words, the programs that spend the most on running their basketball teams also tend to have the largest estimated NIL budgets.
+
+```{r valid, fig.cap="Estimated 2025-26 NIL budgets against 2024-25 program spending reported to the federal government. Green points are budgets we filled in ourselves. Sources: The Sideline, EADA."}
+fig("14_sideline_vs_eada.png")
+```
+
+This check also grades our own gap-filling. The budgets we filled in (green) sit no further from the real spending line than The Sideline's own estimates do (typical miss of 0.67 vs. 0.79 on the $\log_2$ scale). They are guesses, but no worse than the professional estimates around them.
+
+The same scatter tells us how much error to allow for. A typical miss of 0.79 $\log_2$ units is an upper bound on the estimates' error, because part of that gap is the real difference between program spending and player pay. That puts the realistic measurement error somewhere at or below $\sigma_u = 0.75$, the range where our corrected NIL slope runs from 4.4 to 6.5.
+
+## Do the results hold with real dollars?
+
+The panel lets us do something one season of NIL estimates cannot: watch the same program over time. When a program raises its own basketball spending, it improves that same season by 3.1 points of SRS per doubling (95% interval 2.2 to 4.0). That is about 4.5 points of adjEM, close to the NIL estimate of 3.7 to 4.4.
+
+That within-program number is key. Comparing across programs instead gives 7.2 points per doubling, more than twice as large, because rich programs were often good before they spent. Most of the raw link between money and winning is who the programs already are; the 3.1 is what the extra money adds. (Technically, this is a hierarchical model with program-level means added as predictors, which matches a two-way fixed-effects estimate \cite{mundlak}.) One more detail lines up with the NIL story. The within-program effect of program spending got slightly smaller once NIL arrived: 3.5 per doubling before July 2021, 3.0 after ($P$(smaller) = 0.999). That is what is expected if collective money, which these filings do not see, became the main way to buy talent.
+
+The panel also widens the tournament window from one year to eight (2017 to 2025, 540 team-seasons). Here program spending does show a modest edge beyond the seed: a 4 seed that spends twice the field's median reaches the Sweet 16 50% of the time, against 43% for a median spender on the same line (+6.9 points, 90% interval 1.4 to 12.4), and the edge is the same size before and after NIL. Once we also control for each team's season rating, the edge disappears ($P(>0)$ = 0.33). That rating includes tournament games, so the control is a little generous. Still, it suggests the edge is team quality the committee did not fully price into the seed, not something specific to March.
+
+```{r check-tab}
+ck <- data.frame(
+  `NIL result (Section 5)` = c("More money, better team (+3.7 adjEM per doubling)",
+                               "Given the seed, money adds little in March",
+                               "Marketable stars beat their seed",
+                               "The NIL estimates are usable"),
+  `Real program spending, 2017-2025` = c("Holds: +3.1 SRS (about +4.5 adjEM) per doubling, within the same program",
+                                         "Mostly holds: a modest +5 to +7 pts of Sweet 16 odds, gone once team quality is controlled",
+                                         "Not testable: program spending has no player-level information",
+                                         "Supported: 0.88 log correlation; our filled-in budgets fit as well as The Sideline's"),
+  check.names = FALSE)
+kable(ck, booktabs = TRUE, linesep = "", caption = "How the NIL findings fare against real program spending.") |>
+  kable_styling(latex_options = c("hold_position", "striped"), stripe_color = "navy!6") |> column_spec(1, width = "5.5cm") |> column_spec(2, width = "9.5cm")
+```
+
+Taken together, the analysis makes the NIL results more believable. It does not prove them, because it measures a different pot of money. What it rules out is the worry that the NIL estimates are arbitrary, or that our conclusions are an artifact of numbers we filled in.
+
+# Policy: Who pays for player development?
+
+This section asks a separate question from the rest of the paper. When a smaller program develops a player and a bigger program takes him, should the smaller program be paid? The evidence comes from player records and federal spending filings, not from NIL estimates.
+
+## Players are moving up more often
+
+In 2017-18, 5% of power-conference minutes went to players in their first season after moving up from a non-power program. By 2025-26 it was 24%. That season, 217 players moved up from 140 different programs. The trend is nearly the same (5% to 23%) if we count only programs that never changed status through conference realignment.
+
+```{r moveup, fig.cap="Share of power-conference minutes played by players in their first season after moving up from a non-power program. Power conferences are the ACC, Big Ten, Big 12, SEC, Big East, and the Pac-12 through 2023-24. Source: Barttorvik."}
+fig("17_moving_up.png")
+```
+
+This rise can't be credited to NIL alone. The share had already reached 12% by 2020-21, before NIL began. Starting in 2021-22, the NCAA let basketball players transfer once without sitting out \cite{ap}, and in April 2024 it removed the limit on the number of transfers \cite{dinich}. NIL arrived in the same period, so these data cannot separate the effect of money from the effect of easier transfers.
+
+Smaller programs are also losing more of their best players. Among non-seniors at non-power programs who played regularly and had a box plus-minus of at least 4, 92% of those who played Division I again stayed put after 2016-17. After 2023-24, 53% did, and 37% moved to a power program. These are small groups, about 70 players a year. Players who leave are also sorted by quality: after 2024-25, 10% of below-average transfers from non-power programs moved up, compared with 59% of those with a box plus-minus between 2 and 6.
+
+```{r pipefig, fig.cap="Share of players leaving non-power programs after 2024-25 who moved to a power program, by box plus-minus in their last season. Counts are under each bar. Source: Barttorvik."}
+fig("16_transfer_pipeline.png")
+```
+
+Players move in the other direction too. In 2025-26, 199 players went from power to non-power programs. But they had played worse at their previous school than the players moving up (average box plus-minus of $-0.9$, against $+0.9$), so the exchange is not even.
+
+## The programs losing players have less to spend
+
+Median reported spending at power-conference programs rose from \$9.5 million in 2019 to \$14.1 million in 2025, up 48%. At all other programs it rose from \$2.2 million to \$2.6 million, up 21%.
+
+Economists have long studied why employers may hesitate to pay for general skills: a trained worker can take those skills to another employer \cite{acemoglu}. Smaller basketball programs face a version of this problem. They pay to develop a player and receive nothing when he leaves.
+
+```{r arms, fig.cap="Median men's basketball spending reported to the federal government, by season. NIL payments from collectives are not included, and the 2021 dip is the COVID season. Source: EADA."}
+fig("13_arms_race_eada.png")
+```
+
+## A proposal: a development fee
+
+Professional soccer already has a rule for this. FIFA requires training compensation for the clubs that developed a young player \cite{fifa}. The European Court of Justice accepted the idea in principle in *Olympique Lyonnais v. Bernard* (2010), but rejected payments unrelated to the real cost of training \cite{bernard}. In college sports, Michigan coach Dusty May has called for buyouts for smaller programs that lose players \cite{zaksheske}, and Grambling State football coach Mickey Joseph has made a similar argument \cite{mosley}.
+
+We propose that when a player moves from a non-power to a power program, the receiving school pays the previous school a fixed fee. As the court required in *Bernard*, the fee should reflect cost. The median non-power program spent about \$2.6 million in 2024-25, or roughly \$174,000 for each of 15 roster spots. A fee of \$150,000 would therefore be a little less than one year's spending on one player. Applied to the 217 players who moved up in 2025-26, it would have sent about \$33 million to 140 programs, an average of about \$230,000 each. Power programs would have paid about \$410,000 each on average, roughly 3% of their median reported spending.
+
+The fee has a real risk. Schools might offer transfers less money to make up for it, or recruit fewer of them, so part of the cost could fall on players. It could also face legal challenges as a restriction on player movement. Keeping it small, fixed, and tied to cost would limit those problems but not remove them. We have not estimated how schools would respond, and we do not claim the fee would improve competitive balance.
+
+
+# A pre-registered forecast for 2027
+
+Everything above is fit to games already played, and one input (the 2025 budgets) may carry hindsight. The cleanest test is a forecast made before the games happen. On November 22, 2026, before conference play, we froze a model and its inputs and committed to four hypotheses (the full protocol is reproduced in the [pre-registration appendix](#protocol)):
+
+* H1, strength. Projected 2026-27 adjEM, from last season's rating plus the 2026-27 NIL budget, beats a projection from last season's rating alone, measured against Barttorvik's pre-Selection-Sunday 2027 ratings.
+* H2, budget in March. Refitting the tournament model on the 2027 field with seed as a control, the probability that NIL budget helps stays below 0.80.
+* H3, stars in March. Teams with an On3 top-100 player in the last archived snapshot before Selection Sunday 2027 beat their seed on average, and teams without one fall short of it.
+* H4, calibration. Once the bracket is set, the star model's Sweet 16 probabilities beat a seed-only model on Brier score \cite{brier}.
+
+The projections use 2025-26 Barttorvik ratings, The Sideline's 2026-27 roster snapshot (an estimate, summed to the program), and On3's NIL list as archived on November 16, 2026. Tournament probabilities run each simulated season through a projected seed and the 2022-2026 star model.
+
+```{r fc-tab}
+f <- r("m5_forecast_2027.csv") |> slice_head(n = 16)
+kable(transmute(f, Rank = proj_rank, Team = team, `2025-26 adjEM` = sprintf("%.1f", adj_em_2026), `2026-27 NIL budget (est.)` = mny(budget_2027),
+                `On3 top-100` = n_on3_stars, `Projected adjEM (80%)` = sprintf("%.1f (%.0f to %.0f)", proj_adjem, proj_lo, proj_hi),
+                `P(S16)` = pct(p_s16), `P(E8)` = pct(p_e8)),
+      booktabs = TRUE, linesep = "", caption = "Pre-registered 2027 projections, top 16 by projected strength. Frozen November 22, 2026.") |>
+  kable_styling(latex_options = c("hold_position", "scale_down", "striped"), stripe_color = "navy!6")
+```
+
+```{r fcfig, fig.cap="Projected 2026-27 adjusted efficiency margin (dots, with 80\\% intervals) and 2025-26 rating (ticks). S16 is the pre-season chance of reaching the Sweet 16, and stars count On3 top-100 players. Frozen November 22, 2026. Sources: Barttorvik, The Sideline, On3."}
+fig("12_forecast_2027.png")
+```
+
+We note two features of the forecast now, before any games are played, so they can be judged fairly afterward. First, the model pulls every team back toward the average, because one season's strength only partly carries over. Second, it bets heavily on stars. Michigan and Duke project almost identically, but Michigan's two top-100 players give it a 62% Sweet 16 chance against Duke's 41%. If stars do not matter, that gap should not hold up in the 2027 tournament.
+
+# Limitations
+
+The central limitation is that there is no real NIL payroll. Our NIL budgets are estimates made by The Sideline, plus 60 we filled in ourselves with the help of a LLM (Claude), along with the player-level splits. We address this by showing results without the filled-in teams, by showing that estimation error pulls our main effect toward zero rather than inflating it, and by checking the conclusions against real program spending. None of that substitutes for a single real contract.
+
+The real-data check has its own limit: program spending is not NIL. The federal filings track NIL budgets closely but measure a different pot of money, so they can support the NIL results, not confirm them. Revenue-sharing payments should begin appearing in the 2025-26 filings, expected around spring 2027.
+
+Several limits are about scope. Some of The Sideline's notes cite 2026 outcomes; we isolate the four affected teams, and the 2027 forecast is the decisive fix. The NIL-budget March analysis rests on 68 teams in one tournament, while the supplementary analysis covers eight tournaments, but of program spending. On3 marks most valuations as private from 2025 onward, so the star variable is presence on the list, not dollars. The transfer analysis uses real player records, but it cannot separate NIL from the transfer-rule changes that came at the same time, and box plus-minus at a weaker program flatters players somewhat.
+
+Lastly, there are two limits when it comes to interpretation. The distribution question is answered only for stars: our player-level splits are partly built from the same statistics that define team strength, so we use them only as a control and do not interpret their effect, and a full answer to balanced vs. star-heavy needs roster-level pay data that is not public. And the link between budget and team strength may not be causal. The persistence and within-program results narrow, but do not remove, the concern that money follows success.
+
+# Future work
+
+## Basketball and NIL
+
+The first step is to score the 2027 forecast. Once the tournament is over, we will compare our projections and four hypotheses with what happened, using the rules we set in advance.
+
+Second, the payoff from NIL money may not be the same for every program. Our estimate of 3.7 points per doubling is an average, and an early check suggests the gain is much smaller for programs with budgets under about \$3 million than for those above it. A model that lets the effect vary with budget would test this properly.
+
+Third, better data would help. On3 dollar values for 2022 to 2024 would show whether a star's price, and not just his presence on the list, predicts March success. The 2025-26 federal filings, expected around spring 2027, should be the first to include revenue-sharing payments to players.
+
+## Policy
+
+The player records show that more players are moving up from smaller programs, but not why. NIL and looser transfer rules arrived at about the same time. Comparing men's basketball with sports that had the same transfer rules but less NIL money could help separate the two.
+
+The development fee also needs testing. Future work should ask whether schools would respond by offering transfers less money or recruiting fewer of them, and whether smaller programs would spend the fees on developing players. It should also follow what happens to smaller programs after they lose their best players, and whether the players who move up end up better off.
+
+# Conclusion
+
+Money buys the seed. Programs with bigger NIL budgets tend to have better teams, and federal filings show that programs also tend to improve when they spend more. By March, most of that advantage is already reflected in the seed, and a bigger budget offers no clear edge beyond it. Star players are the exception: teams that have them tend to go further than their seed predicts. Since these results rest on estimated budgets and past tournaments, the 2027 forecast will be an important test.
+
+The player records raise a different concern. Power programs increasingly rely on smaller schools to develop their players, and those schools get nothing when the players leave. A modest development fee, paid by the receiving school, would change that.
+
+March Madness is loved for its upsets, for the small school that beats a giant. But the players who make those upsets possible are increasingly leaving for the giants. Every team in the tournament plays on the same court, but they do not all start from the same place.
+
+# Acknowledgments {-}
+
+This paper would not exist without my two advisors. Professor Molly Goldwasser has guided this research from its first version, *Priced Before the Draft*, through this one. She pushed me to ask not only what the numbers show but why they matter, and her insistence that the work speak to real people and real policy shaped the questions this paper asks and the proposal it ends with. Professor Rebecca Steorts joined this project in the fall and changed how it was done. Her teaching in STA 360/602 gave me the Bayesian tools at the heart of this paper, and her standard of building every model by hand, testing it on simulated data, and being honest about what the data cannot say runs through every section. I am deeply grateful to both of them for their time, their patience, and their belief that an undergraduate project could aim this high. 
+
+# References {-}
+
+\begingroup\renewcommand{\section}[2]{}\small
+\begin{thebibliography}{99}
+\setlength{\itemsep}{2pt}
+
+\bibitem{sideline} The Sideline. (2026). Academic men's basketball NIL dataset (snapshot October 5, 2026).
+
+\bibitem{on3} On3 Media. (2022--2026). \href{https://www.on3.com/nil/rankings/player/college/basketball/}{\emph{NIL Valuations}}. Archived by the Internet Archive (web.archive.org).
+
+\bibitem{sref} Sports Reference LLC. (2026). \href{https://www.sports-reference.com/cbb/}{\emph{College Basketball at Sports-Reference.com}}.
+
+\bibitem{crs} Wilhelm, B. (2026). \href{https://www.everycrsreport.com/files/2026-11-13_R48931_d92a5d839589c797e12a835aff3711527f9c9b8f.pdf}{\emph{Sports Reform in the United States: College Athletics and the Olympic Sports Pipeline}} (Report R48931). Congressional Research Service.
+
+\bibitem{li} Li, I., \& Derdenger, T. (2026). \href{https://doi.org/10.1287/mnsc.2024.06423}{Does personalized pricing increase competition? Evidence from NIL in college football}. \emph{Management Science}, 72(5), 4247--4281.
+
+\bibitem{sweeney} Sweeney, K. (2026, March 5). \href{https://www.si.com/college-basketball/price-of-winning-general-managers-talk-budgets-superstar-costs-april-transfer-portal}{The price of winning: College hoops GMs talk budgets, superstar costs ahead of April transfer portal}. \emph{Sports Illustrated}.
+
+\bibitem{skretta} Skretta, D. (2024, October 30). \href{https://www.ksl.com/article/51166774/}{Roster chaos born of NIL money and the transfer portal have turned college hoops upside-down}. \emph{Associated Press}.
+
+\bibitem{boulier} Boulier, B. L., \& Stekler, H. O. (1999). \href{https://doi.org/10.1016/S0169-2070(98)00067-3}{Are sports seedings good predictors? An evaluation}. \emph{International Journal of Forecasting}, 15(1), 83--91.
+
+\bibitem{jacobson} Jacobson, S. H., \& King, D. M. (2009). \href{https://www.ubplj.org/index.php/jgbe/article/view/546}{Seeding in the NCAA men's basketball tournament: When is a higher seed better?} \emph{Journal of Gambling Business and Economics}, 3(2), 63--87.
+
+\bibitem{johnson} Johnson, R., Talty, J., \& Marcello, B. (2025, July 11). \href{https://www.cbssports.com/college-football/news/colleges-withholding-revenue-sharing-contract-details-how-schools-can-remain-tight-lipped-on-player-payments}{Colleges withholding revenue-sharing contract details: How schools can remain tight-lipped on player payments}. \emph{CBS Sports}.
+
+\bibitem{propublica} St. Clair, S., \& Cohen, J. S. (2025, April 4). \href{https://www.propublica.org/article/university-illinois-nil-basketball-college-sports-ncaa-endorsements-disclosures}{In an era of big money, the University of Illinois shrugs off rules on athletes' NIL deals}. \emph{ProPublica} and \emph{Chicago Tribune}.
+
+\bibitem{on3method} On3. (n.d.). \href{https://www.on3.com/news/about-on3-nil-valuation-per-post-value}{About On3 NIL Valuation and Roster Value}. \emph{On3}.
+
+\bibitem{eada} U.S. Department of Education, Office of Postsecondary Education. \href{https://ope.ed.gov/athletics/}{\emph{Equity in Athletics Data Analysis}}, 2016-17 to 2024-25 (accessed November 25, 2026).
+
+\bibitem{alston} \href{https://www.supremecourt.gov/opinions/20pdf/20-512_gfbh.pdf}{\emph{NCAA v. Alston}}, 594 U.S. 69 (2021).
+
+\bibitem{dinich} Dinich, H. (2024, April 17). \href{https://www.espn.com/college-football/story/_/id/39963389/ncaa-approves-new-transfer-rule-allowing-immediate-eligibility}{NCAA approves new transfer rule allowing immediate eligibility}. \emph{ESPN}.
+
+\bibitem{house} \emph{In re College Athlete NIL Litigation} (House v. NCAA), No. 4:20-cv-03919-CW (N.D. Cal.), settlement approved June 6, 2025.
+
+\bibitem{ncsl} Reid, A., \& Smalley, A. (2025, June 9). \href{https://www.ncsl.org/state-legislatures-news/details/what-the-ncaa-settlement-means-for-colleges-and-state-legislatures}{What the NCAA settlement means for colleges and state legislatures}. \emph{National Conference of State Legislatures}.
+
+\bibitem{cscrev} College Sports Commission. (2026). \href{https://www.collegesportscommission.org/revenue-sharing/}{Revenue sharing}.
+
+\bibitem{npr} Sullivan, B. (2025, June 6). \href{https://www.npr.org/2025/06/06/nx-s1-5426123/ncaa-settlement-deal-athlete-compensation-judge}{With \$2.7 billion settlement approved, college sports' big-money era is officially here}. \emph{NPR}.
+
+\bibitem{wiley} Wiley, B. (2025, July 10). \href{https://cronkitenews.azpbs.org/2025/07/10/asu-house-settlement-athletes-title-ix-2025/}{As ASU, universities begin distributing House settlement to athletes, Title IX compliance faces new scrutiny}. \emph{Cronkite News}.
+
+\bibitem{opendorse} Opendorse. (2025, July). \href{https://biz.opendorse.com/wp-content/uploads/2025/07/NIL-at-Four-Monetizing-the-New-Reality_July2025.pdf}{\emph{NIL at Four: Monetizing the New Reality}}.
+
+\bibitem{barnett} Barnett, Z. (2026, June 4). \href{https://www.footballscoop.com/2026/06/04/memphis-full-rev-share-football-basketball-spending}{Memphis to be at full rev-share in 2026-27; how much for football?} \emph{FootballScoop}.
+
+\bibitem{cscfaq} College Sports Commission. (2026). \href{https://www.collegesportscommission.org/faq/}{Frequently asked questions}.
+
+\bibitem{schultz} Schultz, N. (2026, July 8). \href{https://sports.yahoo.com/articles/college-sports-commission-nil-cleared-172953644.html}{College Sports Commission, NIL Go have cleared \$355 million in deals since launch}. \emph{On3 / Yahoo Sports}.
+
+\bibitem{cscroster} College Sports Commission. (2026). \href{https://www.collegesportscommission.org/roster-limits/}{Roster limits}.
+
+\bibitem{priced} Mittal, V., \& Goldwasser, M. (2026). \emph{Priced Before the Draft: NIL Valuation as a Signal of Professional Athletic Talent}. Unpublished manuscript, Duke University.
+
+\bibitem{stokowski} Stokowski, S., Corr, C., Rudd, A., et al. (2024). \href{https://doi.org/10.7290/jasm16wozb}{Focus on followers: An analysis of factors impacting Division I athletes' name, image, and likeness value}. \emph{Journal of Applied Sport Management}, 16(3).
+
+\bibitem{torvik} Torvik, B. (2026). \href{https://barttorvik.com}{\emph{T-Rank College Basketball Ratings}} and player statistics, 2015-16 to 2025-26.
+
+\bibitem{ap} Associated Press. (2021, April 28). \href{https://www.espn.com/college-sports/story/_/id/31353578/ncaa-1-transfer-rule-clears-last-step-starts-2021-22-academic-year}{NCAA 1-time transfer rule clears last step, starts with 2021-22 academic year}. \emph{ESPN}.
+
+\bibitem{hoff} Hoff, P. D. (2009). \href{https://doi.org/10.1007/978-0-387-92407-6}{\emph{A First Course in Bayesian Statistical Methods}}. Springer.
+
+\bibitem{steorts} Steorts, R. C. (2026). \href{https://github.com/resteorts/modern-bayes}{\emph{Modern Bayesian Statistics: STA 360/602 course materials}} [GitHub repository]. Department of Statistical Science, Duke University (accessed December 5, 2026).
+
+\bibitem{gelman} Gelman, A., \& Rubin, D. B. (1992). \href{https://doi.org/10.1214/ss/1177011136}{Inference from iterative simulation using multiple sequences}. \emph{Statistical Science}, 7(4), 457--472.
+
+\bibitem{albert} Albert, J. H., \& Chib, S. (1993). \href{https://doi.org/10.1080/01621459.1993.10476321}{Bayesian analysis of binary and polychotomous response data}. \emph{Journal of the American Statistical Association}, 88(422), 669--679.
+
+\bibitem{liu} Liu, C. (2004). \href{https://doi.org/10.1002/0470090456.ch21}{Robit regression: A simple robust alternative to logistic and probit regression}. In A. Gelman \& X.-L. Meng (Eds.), \emph{Applied Bayesian Modeling and Causal Inference from Incomplete-Data Perspectives} (pp. 227--238). Wiley.
+
+\bibitem{gustafson} Gustafson, P. (2004). \href{https://doi.org/10.1201/9780203502761}{\emph{Measurement Error and Misclassification in Statistics and Epidemiology}}. Chapman \& Hall/CRC.
+
+\bibitem{richardson} Richardson, S., \& Gilks, W. R. (1993). \href{https://doi.org/10.1002/sim.4780121806}{Conditional independence models for epidemiological studies with covariate measurement error}. \emph{Statistics in Medicine}, 12(18), 1703--1722.
+
+\bibitem{eadalaw} Equity in Athletics Disclosure Act, \href{https://www.law.cornell.edu/uscode/text/20/1092}{20 U.S.C. \S\ 1092(g)}.
+
+\bibitem{srs} Lynch, M. (2015, March 3). \href{https://www.sports-reference.com/blog/2015/03/srs-calculation-details/}{SRS calculation details}. \emph{Sports-Reference.com}.
+
+\bibitem{mundlak} Mundlak, Y. (1978). \href{https://doi.org/10.2307/1913646}{On the pooling of time series and cross section data}. \emph{Econometrica}, 46(1), 69--85.
+
+\bibitem{acemoglu} Acemoglu, D., \& Pischke, J.-S. (1999). \href{https://doi.org/10.1086/250071}{The structure of wages and investment in general training}. \emph{Journal of Political Economy}, 107(3), 539--572.
+
+\bibitem{fifa} FIFA. (2026). \href{https://inside.fifa.com/transfer-system/clearing-house/regulations-and-explanatory-notes}{\emph{Regulations and explanatory notes}} (training compensation: Regulations on the Status and Transfer of Players, Article 20 and Annexe 4).
+
+\bibitem{bernard} \href{https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:62008CJ0325}{\emph{Olympique Lyonnais SASP v. Olivier Bernard and Newcastle United UFC}}, Case C-325/08, Court of Justice of the European Union, March 16, 2010.
+
+\bibitem{zaksheske} Zaksheske, D. (2026, April 2). \href{https://www.outkick.com/sports/dusty-may-dan-dakich-college-basketball-transfer-portal-buyout}{Dusty May tells Dan Dakich he wants transfer portal buyouts as college hoops popularity booms}. \emph{OutKick}.
+
+\bibitem{mosley} Mosley, K. T. (2025, April 3). \href{https://www.si.com/college/hbcu/football/should-hbcus-be-compensated-for-ncaa-portal-transfers}{Should HBCUs be compensated for losing NCAA portal transfers?} \emph{Sports Illustrated}.
+
+\bibitem{brier} Brier, G. W. (1950). \href{https://doi.org/10.1175/1520-0493(1950)078<0001:VOFEIT>2.0.CO;2}{Verification of forecasts expressed in terms of probability}. \emph{Monthly Weather Review}, 78(1), 1--3.
+
+\bibitem{claude} Anthropic. (2026). \href{https://claude.ai}{\emph{Claude}} [Large language model].
+
+\end{thebibliography}
+\endgroup
+
+\textbf{AI disclosure.} I used a large language model, Claude (Anthropic) \cite{claude}, as an assistant. It helped me develop the code for data collection and analysis, including the models that filled in missing budgets and split budgets across rosters, while I chose the research questions and led the analysis. It also helped with parts of the drafting.
+
+\textbf{Reproducibility.} All code, data, and results are available on GitHub at \url{https://github.com/Varun121322/NIL-Independent-Study-Fall-2026}.
+
+
+\newpage
+
+# Appendix: robustness {-}
+
+```{r app-me, out.width="80%", fig.cap="Estimated gain in adjusted efficiency margin per doubling of NIL budget, as the assumed error in the budget estimates grows. The band is a 95\\% interval. Sources: The Sideline, Barttorvik."}
+fig("07_measurement_error_sensitivity.png")
+```
+
+```{r app-within}
+w <- r("m6_within_program.csv") |> filter(grepl("log2_exp", param), !grepl("prog_mean", param))
+w <- w |> mutate(Model = case_when(grepl("pooled", model) ~ "Across programs (pooled)",
+                                  grepl("within_all", model) ~ "Within program, Bayesian",
+                                  grepl("prepost", model) ~ "Within program, Bayesian, pre/post NIL",
+                                  TRUE ~ "Within program, two-way fixed effects (OLS)"),
+                  Parameter = case_when(param == "log2_exp_x_post" ~ "Change in slope after NIL",
+                                        param == "log2_exp_post_slope" ~ "Slope after NIL",
+                                        param == "log2_exp_pre" | (param == "log2_exp" & grepl("prepost", model)) ~ "Slope before NIL",
+                                        TRUE ~ "Slope, all seasons"))
+kable(transmute(w, Model, Parameter, Mean = sprintf("%.2f", mean),
+                `95% interval` = sprintf("%.2f to %.2f", q025, q975)),
+      booktabs = TRUE, linesep = "", caption = "Supplementary analysis (program spending, not NIL; EADA 2017-2025): SRS per doubling of reported men's basketball spending. Pooled compares programs; within compares a program to itself.") |>
+  kable_styling(latex_options = c("hold_position", "scale_down", "striped"), stripe_color = "navy!6")
+```
+
+```{r app-tourney}
+m <- r("m6_tourney_s16_by_spend.csv")
+kable(transmute(m, Seed = seed, `Median spender` = pct(p_s16_median_spend), `Spends 2x median` = pct(p_s16_double),
+                Difference = paste0("+", round(100 * diff, 1), " pts"), `90% interval` = sprintf("%.1f to %.1f", 100 * lo90, 100 * hi90)),
+      booktabs = TRUE, linesep = "", caption = "Supplementary analysis (program spending, not NIL; 8 tournaments 2017-2025): P(Sweet 16) at the same seed.") |>
+  kable_styling(latex_options = c("hold_position", "striped"), stripe_color = "navy!6")
+```
+
+Convergence. All headline coefficients have $\hat R \le 1.03$ and effective sample sizes in the hundreds to thousands. The $t$ degrees-of-freedom parameter, a discrete nuisance parameter, mixes more slowly ($\hat R$ up to 1.2); the coefficients of interest in those models have $\hat R \le 1.01$.
+
+\newpage
+
+# Appendix: pre-registration protocol {- #protocol}
+
+The protocol below was frozen on November 22, 2026, before conference play began. It is reproduced as written, except that internal file and model names are replaced with the names used in this paper.
+
+**Frozen inputs.** Barttorvik 2025-26 pre-tournament ratings; The Sideline's 2026-27 roster snapshot (October 5, 2026); On3's NIL top-100 list as archived on November 16, 2026.
+
+**H1 (strength).** Projected 2026-27 adjEM (budget model) beats the persistence-only baseline on Barttorvik's pre-Selection-Sunday 2027 adjEM: lower RMSE across all D1 teams, and higher Spearman correlation on the top 68.
+
+**H2 (March, budget).** Refitting the ordered-probit tournament model on the 2027 field with seed as a control, P(budget effect > 0) stays below 0.80. That is, money still shows no March bonus beyond the seed it buys.
+
+**H3 (March, stars).** Teams with an On3 top-100 player in the last archived snapshot before Selection Sunday (March 14, 2027) beat their seed: mean (wins minus the 2022-26 average for their seed) is positive for star teams and negative for the rest.
+
+**H4 (calibration).** After the bracket is set, the star model's P(Sweet 16 | actual seed, star) has a lower Brier score on the 64 main-bracket teams than a seed-only model fitted on 2022-26. Pre-season P(S16) in the forecast table is reported for transparency; it is scored too, but H4 is the test.
+
+**Commitment.** Nothing in the model, data, or code is to be changed after this date for the purpose of scoring. Any later analysis is labeled exploratory.

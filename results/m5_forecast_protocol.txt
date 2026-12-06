@@ -1,0 +1,16 @@
+PRE-REGISTERED FORECAST PROTOCOL: 2027 NCAA men's tournament (Varun Mittal, NIL independent study)
+Frozen: 2026-11-22 | model script: scripts/bayes/bayes_model5_policy_forecast.R | forecast: results/m5_forecast_2027.csv
+Inputs frozen at: Barttorvik 2025-26 pre-tournament ratings; Sideline 2026-27 roster snapshot (2026-10-05); On3 NIL top-100 archived 2026-11-16.
+
+H1 (strength). Projected 2026-27 adjEM (budget model) beats the persistence-only baseline on Barttorvik's
+    pre-Selection-Sunday 2027 adjEM: lower RMSE across all D1 teams, and higher Spearman correlation on the top 68.
+H2 (March, budget). Refitting model M2 on the 2027 field with seed as a control, P(budget effect > 0) stays below 0.80.
+    That is, money still shows no March bonus beyond the seed it buys.
+H3 (March, stars). Teams with an On3 top-100 player in the last archived snapshot before Selection Sunday (2027-03-14)
+    beat their seed: mean (wins - 2022-26 seed average) is positive for star teams and negative for the rest.
+H4 (calibration). After the bracket is set, the star model's P(Sweet 16 | actual seed, star) has a lower Brier score
+    on the 64 main-bracket teams than a seed-only model fitted on 2022-26. Pre-season P(S16) in the forecast file is
+    reported for transparency; it is scored too, but H4 is the test.
+
+Nothing in the model, data or code is to be changed after this date for the purpose of scoring. Any later analysis
+is labeled exploratory.

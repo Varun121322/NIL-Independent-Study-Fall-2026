@@ -2,36 +2,11 @@
 # Inputs:  data/clean/model_data_2025_26.csv, data/clean/player_data.csv,
 #          output/bayes/m2_posterior_summary_2025_26.csv, output/bayes/m2_draws_2025_26.rds,
 #          data/raw/tourney_results_2022_2026.csv
-# Outputs: output/story/01-05_*.png
+# Outputs: figures/01-05_*.png
 
 suppressMessages({ library(dplyr); library(tidyr); library(ggplot2) })
-dir.create("output/story", recursive = TRUE, showWarnings = FALSE)
-
-# ---- Palette (validated: dataviz reference palette, light mode) ----
-col <- list(surface = "#fcfcfb", text = "#0b0b0b", text2 = "#52514e", muted = "#8a8984",
-            grid = "#e9e8e4", context = "#c9c7c1",
-            blue = "#2a78d6", orange = "#eb6834",
-            ramp = c("#0d366b", "#1c5cab", "#3987e5", "#86b6ef"))   # ordinal: dark = top earner
+source("scripts/viz/theme_paper.R")
 source_note <- "Data: The Sideline team estimates (treated as 2025-26), approximated player values, Barttorvik, Sports-Reference."
-
-theme_story <- function() {
-  theme_minimal(base_size = 12) +
-    theme(plot.background = element_rect(fill = col$surface, colour = NA),
-          panel.grid.major = element_line(colour = col$grid, linewidth = 0.3),
-          panel.grid.minor = element_blank(),
-          text = element_text(colour = col$text),
-          axis.text = element_text(colour = col$text2),
-          axis.title = element_text(colour = col$text2, size = 11),
-          plot.title = element_text(face = "bold", size = 15),
-          plot.subtitle = element_text(colour = col$text2, size = 11, margin = margin(b = 10)),
-          plot.caption = element_text(colour = col$muted, size = 8.5, hjust = 0),
-          plot.title.position = "plot", plot.caption.position = "plot",
-          legend.position = "top", legend.justification = "left",
-          strip.text = element_text(face = "bold", hjust = 0, size = 11),
-          plot.margin = margin(16, 20, 12, 16))
-}
-money <- function(x) paste0("$", ifelse(x >= 1e6, paste0(signif(x / 1e6, 2), "M"), paste0(round(x / 1e3), "K")))
-save <- function(p, name, w = 10, h = 6.5) ggsave(file.path("output/story", name), p, width = w, height = h, dpi = 200, bg = col$surface)
 
 d <- read.csv("data/clean/model_data_2025_26.csv")
 players <- read.csv("data/clean/player_data.csv")
@@ -42,25 +17,28 @@ d <- d |> left_join(seed_avg, by = "seed") |> mutate(wins_above_seed = wins - se
 b1 <- post |> filter(model == "M1 adjEM (top1_share)", param == "log2_budget")
 
 # ---- 01: Money buys a stronger team ----
-lab1 <- c("Kentucky", "Duke", "Connecticut", "Tennessee", "BYU", "Villanova", "Arizona")
-p1 <- ggplot(d, aes(team_budget, adj_em)) +
-  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, colour = col$text2, linewidth = 0.6, linetype = "22") +
-  geom_point(data = filter(d, !in_tourney), colour = col$context, size = 1.8, alpha = 0.8) +
-  geom_point(data = filter(d, in_tourney), colour = col$surface, fill = col$blue, shape = 21, size = 2.6, stroke = 0.6) +
-  geom_text(data = filter(d, team %in% lab1), aes(label = team), colour = col$text, size = 3.1, hjust = -0.15, vjust = 0.4) +
-  geom_point(data = filter(d, team == "Michigan"), colour = col$orange, size = 4.2, shape = 21, stroke = 1.2) +
-  geom_text(data = filter(d, team == "Michigan"), aes(label = "Michigan, 2026 champion"), colour = col$text, fontface = "bold",
-            size = 3.2, hjust = 1.08, vjust = -0.6) +
-  annotate("text", x = 1.3e5, y = 37, hjust = 0, size = 3.4, colour = col$blue, fontface = "bold", label = "● NCAA tournament team") +
-  annotate("text", x = 1.3e5, y = 33.5, hjust = 0, size = 3.4, colour = col$muted, label = "● Other Division I team") +
+lab1 <- c("Kentucky", "Duke", "Connecticut", "Tennessee", "Villanova")
+d1 <- d |> mutate(grp = case_when(team_budget_source != "sideline_2025_snapshot" ~ "Budget filled in by us (estimate)",
+                                  power ~ "Power conference", TRUE ~ "Everyone else"),
+                  grp = factor(grp, levels = c("Power conference", "Everyone else", "Budget filled in by us (estimate)")))
+grp_cols <- c("Power conference" = col$orange, "Everyone else" = col$blue, "Budget filled in by us (estimate)" = col$aqua)
+p1 <- ggplot(d1, aes(team_budget, adj_em)) +
+  geom_smooth(method = "lm", formula = y ~ x, se = TRUE, colour = col$navy, fill = col$navy, alpha = 0.08, linewidth = 0.8) +
+  geom_point(aes(fill = grp), shape = 21, colour = col$surface, size = 2.6, stroke = 0.5, alpha = 0.9) +
+  ggrepel::geom_text_repel(aes(label = ifelse(team %in% lab1, team, "")), max.overlaps = Inf, colour = col$text, size = 3.1, nudge_x = 0.12, seed = 3, min.segment.length = 0.2, segment.colour = col$muted, segment.size = 0.3, box.padding = 0.35, point.padding = 0.25) +
+  geom_point(data = filter(d1, team == "Michigan"), colour = col$navy, size = 4.6, shape = 21, stroke = 1.3) +
+  geom_text(data = filter(d1, team == "Michigan"), aes(label = "Michigan, 2026 champion"), colour = col$navy, fontface = "bold",
+            size = 3.2, hjust = 1.08, vjust = -0.7) +
+  scale_fill_manual(values = grp_cols, name = NULL) +
+  guides(fill = guide_legend(override.aes = list(size = 3.6))) +
   scale_x_log10(labels = money, breaks = c(1e5, 3e5, 1e6, 3e6, 1e7, 2e7), expand = expansion(mult = c(0.03, 0.1))) +
   coord_cartesian(clip = "off") +
   labs(title = "Money buys a better team",
-       subtitle = sprintf("Each doubling of a program's NIL budget goes with about +%.1f points of efficiency margin (95%% interval %.1f to %.1f),\neven comparing teams within the same conference.", b1$mean, b1$q025, b1$q975),
-       x = "Men's basketball NIL budget, 2025-26 (log scale)", y = "Pre-tournament adjusted efficiency margin",
+       subtitle = sprintf("Each doubling of a program's NIL budget goes with about +%.1f points of efficiency margin (95%% interval %.1f to %.1f),\neven comparing teams within the same conference. Every budget here is an estimate.", b1$mean, b1$q025, b1$q975),
+       x = "Men's Basketball NIL Budget, 2025-26 (Log Scale)", y = "Adjusted Efficiency Margin",
        caption = paste(source_note, "362 teams; service academies ($0) excluded.")) +
-  theme_story()
-save(p1, "01_money_buys_strength.png")
+  theme_paper()
+save(p1, "01_money_buys_strength.png", h = 6.5)
 
 # ---- 02: Inside the roster: how the 16 biggest budgets are split ----
 top16 <- d |> arrange(desc(team_budget)) |> slice_head(n = 16) |> pull(team)
@@ -80,35 +58,29 @@ p2 <- ggplot(split, aes(share, team_lab, fill = slot)) +
   scale_x_continuous(labels = scales::percent, breaks = seq(0, 1, .25), expand = expansion(mult = c(0, 0.32))) +
   labs(title = "Inside the roster: star-heavy vs. balanced",
        subtitle = "Share of each team's NIL budget going to its top three players, for the 16 biggest budgets.\nSorted by how much the single top player takes.",
-       x = "Share of team NIL budget", y = NULL,
+       x = "Share of Team NIL Budget", y = NULL,
        caption = paste(source_note, "Player splits are approximations, not reported contracts.")) +
   theme_story() + theme(panel.grid.major.y = element_blank())
 save(p2, "02_inside_the_roster.png", h = 7)
 
 # ---- 03: In March, the seed does the work ----
-lab3 <- c("Kentucky", "Duke", "Gonzaga", "Villanova", "Iowa", "Connecticut", "BYU", "Tennessee")
+lab3 <- c("Gonzaga", "Villanova", "Iowa", "Connecticut", "BYU", "Tennessee")
 lab3_left <- c("Michigan")
 lab3_above <- c("Texas")
 dt <- filter(d, in_tourney)
 p3 <- ggplot(dt, aes(team_budget, wins_above_seed)) +
   geom_hline(yintercept = 0, colour = col$text2, linewidth = 0.4) +
-  geom_point(colour = col$surface, fill = col$blue, shape = 21, size = 2.8, stroke = 0.6) +
-  geom_text(data = filter(dt, team %in% lab3), aes(label = paste0(team, " (", seed, ")")), size = 3.1,
-            colour = col$text, hjust = -0.15) +
-  geom_text(data = filter(dt, team %in% lab3_left), aes(label = paste0(team, " (", seed, ")")), size = 3.1,
-            colour = col$text, hjust = 1.15) +
-  geom_text(data = filter(dt, team %in% lab3_above), aes(label = paste0(team, " (", seed, ")")), size = 3.1,
-            colour = col$text, vjust = -1) +
-  annotate("text", x = 2.2e5, y = 3.3, hjust = 0, size = 3.3, colour = col$text2, label = "Won more than a typical team with that seed") +
-  annotate("text", x = 2.2e5, y = -1.9, hjust = 0, size = 3.3, colour = col$text2, label = "Won less than expected for its seed") +
+  geom_point(aes(fill = ifelse(wins_above_seed > 0, "Beat its seed", "Matched or fell short of its seed")), colour = col$surface, shape = 21, size = 3, stroke = 0.6) +
+  scale_fill_manual(values = c("Beat its seed" = col$blue, "Matched or fell short of its seed" = col$orange), name = NULL) +
+  ggrepel::geom_text_repel(aes(label = ifelse(team %in% c(lab3, lab3_left, lab3_above), paste0(team, " (", seed, ")"), "")), max.overlaps = Inf, size = 3.1, colour = col$text, seed = 3, min.segment.length = 0.2, segment.colour = col$muted, segment.size = 0.3, box.padding = 0.35, point.padding = 0.25) +
   scale_x_log10(labels = money, breaks = c(3e5, 1e6, 3e6, 1e7, 2e7), expand = expansion(mult = c(0.03, 0.12))) +
   coord_cartesian(clip = "off") +
   labs(title = "In March, the seed does the work",
        subtitle = "2026 tournament: wins above what a team with the same seed typically gets (2022-26 average).\nBig budgets show no clear tendency to beat their seed. Label shows seed.",
-       x = "NIL budget, 2025-26 (log scale)", y = "Tournament wins above seed expectation",
+       x = "NIL Budget, 2025-26 (Log Scale)", y = "Wins Above Seed Average",
        caption = source_note) +
   theme_story()
-save(p3, "03_march_seed_does_the_work.png")
+save(p3, "03_march_seed_does_the_work.png", h = 5.6)
 
 # ---- 04: Posterior effects ----
 eff <- post |> filter(model %in% c("M1 adjEM (top1_share)", "M2 round (top1_share)"), param %in% c("log2_budget", "conc_10pts", "seed")) |>
@@ -130,7 +102,7 @@ p4 <- ggplot(eff, aes(y = term)) +
   scale_x_continuous(expand = expansion(mult = c(0.08, 0.45))) +
   labs(title = "What the Bayesian models say",
        subtitle = "Posterior means with 80% (thick) and 95% (thin) credible intervals.\nMoney and star concentration clearly go with stronger teams, but once the seed is known, neither reliably predicts a deeper run.",
-       x = "Effect size", y = NULL,
+       x = "Effect Size", y = NULL,
        caption = paste(source_note, "Gibbs samplers, 4 chains, all R-hat <= 1.003.\nCaution: the top-player share is partly built from player production, so its link to team strength is partly by construction.")) +
   theme_story() + theme(panel.grid.major.y = element_blank(), panel.spacing = unit(2, "lines"))
 save(p4, "04_posterior_effects.png", h = 5.2)
@@ -158,9 +130,9 @@ p5 <- ggplot(grid, aes(budget, p, colour = roster, fill = roster)) +
   scale_y_continuous(labels = scales::percent, limits = c(0, 1)) +
   labs(title = "What it means: Sweet 16 odds",
        subtitle = "Model-implied chance of reaching the Sweet 16. Moving from a $2M to a $16M budget, or from a balanced\nto a star-heavy roster, shifts the odds modestly and uncertainly; moving from a 1-seed to an 8-seed changes everything.",
-       x = "NIL budget (log scale)", y = "P(reach Sweet 16)",
+       x = "NIL Budget (Log Scale)", y = "P(Reach Sweet 16)",
        caption = paste0(source_note, "\nBands show 80% credible intervals. One season (68 teams), so intervals are wide.")) +
   theme_story()
 save(p5, "05_sweet16_odds.png", h = 5.6)
 
-cat("Charts written to output/story/\n")
+cat("Charts 01-05 written to figures/\n")

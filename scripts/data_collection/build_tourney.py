@@ -1,11 +1,12 @@
 import re, csv, sys, os, html
 D = sys.argv[1]
 OUT = sys.argv[2]
+YEARS = [int(a) for a in sys.argv[3:]] or list(range(2022, 2027))  # e.g. 2017 2018 2019 2021 (no 2020 tournament)
 TEAM = re.compile(r'<div( class="winner")?> <!-- team -->\s*<span>(\d+)</span>\s*<a href="/cbb/schools/([^/]+)/men/\d+\.html">([^<]+)</a>\s*(?:<a href="/cbb/boxscores/[^"]+">(\d+)</a>)?')
 FF = re.compile(r"<strong>(\d+)</strong>\s*(<strong>)?<a href='/cbb/schools/([^/]+)/men/\d+\.html'>([^<]+)</a> <a href='/cbb/boxscores/[^']+'>(\d+)</a>")
 ROUNDS = ['R64', 'R32', 'S16', 'E8', 'F4', 'Runner-up', 'Champion']
 rows = []
-for y in range(2022, 2027):
+for y in YEARS:
     page = open(os.path.join(D, f'{y}.html'), encoding='utf-8').read()
     conf = {}
     rp = open(os.path.join(D, f'r{y}.html'), encoding='utf-8').read()
@@ -71,5 +72,5 @@ with open(OUT, 'w', newline='') as f:
     w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
     w.writeheader(); w.writerows(rows)
 from collections import Counter
-for y in range(2022, 2027):
+for y in YEARS:
     print(y, Counter(r['round_reached'] for r in rows if r['season'] == y))
