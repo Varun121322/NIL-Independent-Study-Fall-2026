@@ -9,7 +9,9 @@ This project continues the Spring 2026 paper *Priced Before the Draft* (in `Last
 2. **Distribution (Q2).** Given a budget, does it matter whether the money is concentrated on one star or spread across the roster?
 3. **Policy.** What do the answers imply for athletic directors and for the post-*House* revenue-sharing era (a capped, school-paid pool alongside collective/third-party NIL)?
 
-> **Status (2026-11-09):** one-season (2025-26) cross-section fully modeled with robustness checks; a five-season (2022-2026) test of the star question on real On3 data; first policy counterfactual. See [Findings so far](#findings-so-far) and [Next steps](#next-steps).
+> **Status (2026-11-25):** full paper draft in `paper/paper.Rmd` (renders to `paper/paper.pdf`). New since 11-09: a **real-data pillar** built from federal EADA filings (men's basketball spending, every D1 school, 2017-2025), which validates the NIL estimates and replicates the core results; persistence models; a policy-lever comparison (caps vs. taxes vs. floors); and a **pre-registered 2027 forecast** (`results/m5_forecast_protocol.txt`).
+
+> **Data honesty.** Every number is one of three tiers: **(1) reported** (EADA filings, results, ratings), **(2) market estimates** (The Sideline, On3), **(3) our imputations**: the 60 missing team budgets and the within-roster player split, built with an AI assistant (Claude) from team strength and player stats. Tier 3 is modeled, not observed, and no claim rests on it alone.
 
 ---
 
@@ -57,6 +59,22 @@ Chaining budget → efficiency → seed → Sweet 16 odds: one doubling ≈ +4.4
   - The revenue-sharing cap limits only school-paid money. Collective and third-party NIL (reviewed by the NIL Go clearinghouse) is where the largest budgets sit. Unless that channel is constrained, the cap will do little for competitive balance.
   - Because a marketable star predicts March over-performance (finding 4), rules that shape how NIL concentrates on individual players may matter more for the tournament than rules on total team spend.
 
+### 7. Real data: federal EADA filings (Tier 1, 3,152 program-seasons, 2017-2025)
+- **The estimates track real spending.** The Sideline's 2025-26 budgets have a **0.88 log correlation** with each school's 2024-25 reported men's basketball expenses (284 programs). Our imputed budgets sit no further from the real filings (residual SD 0.67 vs 0.79 log2) (`results/m6_sideline_vs_eada.csv`, `figures/14_sideline_vs_eada.png`).
+- **Within-program effect:** when a program raises its own reported spending, it improves by **+3.1 SRS per doubling** (2.2 to 4.0; Mundlak hierarchical model = two-way FE). Comparing across programs gives +7.2, so most of the raw correlation is rich programs being good. The within slope is slightly smaller after NIL (3.5 → 3.0, P(smaller) = 0.999) (`results/m6_within_program.csv`).
+- **March, eight tournaments:** given seed, real spending adds a modest edge: a 4 seed spending 2x the median reaches the Sweet 16 50% vs 43% (+6.9 pp, 90% 1.4 to 12.4). Same before and after NIL. Gone once end-of-season SRS is controlled (`results/m6_tourney_s16_by_spend.csv`).
+- **The arms race:** median power-conference MBB spending $9.5M (2019) → $14.1M (2025), +48%; everyone else $2.2M → $2.6M, +21%. Power/non-power median ratio 4.4 → 5.4 (`figures/13_arms_race_eada.png`).
+
+### 8. Persistence and policy levers (`scripts/bayes/bayes_model5_policy_forecast.R`)
+- Controlling for last season's adjEM, budget effect = **+2.1 per doubling** one season ahead; long-run **+5.1**.
+- Diminishing returns: an extra $1M buys 4.4 adjEM at a $1M program, 0.3 at $20M (`figures/10_marginal_dollar.png`).
+- 61% of power-conference MBB NIL spend sits above a 15% revenue-share slice ($3.1M): the House cap governs the smaller half of the market.
+- Levers: a $3M cap closes 5.1 of the 22-pt gap by removing $438M; a $1.5M floor funded by a levy on >$5M programs closes 4.9 by moving $152M (`figures/11_policy_levers.png`, `results/m5_policy_levers.csv`).
+- All five 2022-26 champions and 16 of 20 Final Four teams had an On3 top-100 player.
+
+### 9. Pre-registered 2027 forecast
+Frozen 2026-11-22: four hypotheses (`results/m5_forecast_protocol.txt`) and team projections (`results/m5_forecast_2027.csv`, `figures/12_forecast_2027.png`). Score after the 2027 tournament.
+
 ### Robustness and diagnostics
 - All headline parameters: R-hat ≤ 1.07, ESS ≥ 300 for non-cutpoint parameters.
 - The one weak spot is the tournament model under the largest assumed budget error (factor of 2), where the data barely identify the slope.
@@ -69,9 +87,12 @@ Chaining budget → efficiency → seed → Sweet 16 odds: one doubling ≈ +4.4
 | Source | What we use | Seasons | File(s) | Citation |
 |---|---|---|---|---|
 | **The Sideline** academic MBB NIL dataset (delivered 2026-10-21) | School-level men's basketball NIL estimate ("2025 School Estimates"), used as each team's 2025-26 budget; analyst notes per school | 2025-26 | `The_Sideline_*.xlsx` (not tracked), `data/clean/team_spend_2025_2026.csv` | The Sideline market estimate, dated 2026-10-05. |
-| **Barttorvik T-Rank** | Pre-Selection-Sunday adjusted offensive/defensive efficiency, barthag, WAB, minutes-weighted experience, talent; 2025-26 player box/advanced stats (minutes, BPM, recruiting rank) | 2022-2026 | `data/raw/barttorvik_pretourney_2022_2026.csv`, `data/raw/barttorvik_players_2025_26.csv` | Torvik, B. *T-Rank College Basketball Ratings*, barttorvik.com (accessed Oct 2026). |
+| **Barttorvik T-Rank** | Pre-Selection-Sunday adjusted offensive/defensive efficiency, barthag, WAB, minutes-weighted experience, talent; 2025-26 player box/advanced stats (minutes, BPM, recruiting rank) | 2022-2026 | `data/raw/barttorvik_pretourney_2022_2026.csv`, `data/raw/barttorvik_players_2025_26.csv`, `data/raw/barttorvik_players_2024_25.csv` (2024-25 player stats, downloaded by hand, used to track transfers) | Torvik, B. *T-Rank College Basketball Ratings*, barttorvik.com (accessed Oct 2026). |
 | **Sports-Reference College Basketball** | NCAA tournament bracket results: seed, wins, round reached; team rotations | 2022-2026 | `data/raw/tourney_results_2022_2026.csv`, `data/raw/test_rotations_top8.tsv` | Sports Reference LLC, *College Basketball at Sports-Reference.com*, sports-reference.com/cbb (accessed Oct 2026). |
 | **On3 NIL Valuations** via the **Internet Archive Wayback Machine** | (a) top-100 men's college basketball NIL rankings, last snapshot before each Selection Sunday (rank; dollar values for 2022-2024, mostly "Private" after); (b) 10 publicly reported 2025-26 valuations used as anchors | 2022-2026 | `data/raw/on3_top100_preselection_2022_2026.csv`, `data/raw/on3_anchors_2025_26.csv`, `data/raw/on3_coverage_test.csv` | On3 Media, *NIL Valuations*, on3.com/nil/rankings, archived by the Internet Archive (web.archive.org). |
+| **U.S. Dept. of Education EADA** (Equity in Athletics Disclosure Act) | Men's basketball total expenses and revenues, every D1 school (real, federally reported) | 2016-17 to 2024-25 | `data/raw/eada/eada_mbb_d1_2017_2025.csv`, crosswalk `data/raw/eada/eada_sr_crosswalk.csv`, panel `data/clean/eada_panel_2017_2025.csv` | U.S. Department of Education, Office of Postsecondary Education, *Equity in Athletics Data Analysis*, ope.ed.gov/athletics (accessed Nov 25, 2026). |
+| **Sports-Reference ratings and brackets, 2017-2021** | SRS for every D1 team 2017-2026; tournament results 2017-2021 | 2017-2026 | `data/raw/sr_ratings_2017_2026.csv`, `data/raw/tourney_results_2017_2021.csv` | as above |
+| **On3 NIL top-100, 2026-27** | Archived 2026-11-16, for the 2027 forecast | 2026-27 | `data/raw/on3_top100_2026_27_current.csv` | as above |
 | **House v. NCAA settlement** (policy context) | Revenue-sharing cap used to size the cap counterfactual | 2025-26 | — | *In re College Athlete NIL Litigation* (House v. NCAA), No. 4:20-cv-03919-CW (N.D. Cal.), settlement approved June 6, 2025. |
 
 Data-collection scripts (Python, run with `python3 -I`) are in `scripts/data_collection/`. Live on3.com blocks automated requests, so On3 data comes only from archived pages.
@@ -159,19 +180,22 @@ modern-bayes/    STA 602 course materials (not tracked)
 
 ## Progress log
 - **2026-10-16/17** Scope narrowed from the four Spring-extension directions to team-level basketball NIL vs March Madness.
+- **2026-11-25** Transfer-portal analysis (Barttorvik 2024-25 to 2025-26 player IDs): +3.8 pp transfer minutes per budget doubling (1.7-5.9); transfer share adds nothing to strength given budget; 24% of power-program minutes from players who were at non-power programs; 10% of below-average vs 56-67% of good (BPM 2-6) non-power movers went up. All figures restyled with a shared theme (`scripts/viz/theme_paper.R`), axis labels in title case; paper typeset with Palatino, navy headings, striped tables (24 pp).
 - **2026-10-18** Collected tournament results and pre-tournament Barttorvik ratings, 2022-2026. On3 coverage test: archived player pages cover only 20% of rotation players.
 - **2026-10-21/22** Received the Sideline dataset; EDA; found the hindsight and coarseness issues.
 - **2026-10-22** First Bayesian models (`bayes_model1.R`).
 - **2026-10-24** Searched for historical roster NIL data (none public); scraped the archived On3 top-100 list for 2022-2026; built the approximated 2025-26 player dataset; M1/M2 models and story charts.
+- **2026-11-25** Federal EADA panel (2017-2025) as a real-data pillar: validation of estimates, within-program effects, eight-tournament March model, arms-race trend. Persistence models, policy levers, pre-registered 2027 forecast. Full paper draft.
 - **2026-11-09** Robust (t-link) ordered models; measurement-error models for the budget; leakage and imputation checks; five-season star analysis on real On3 data; "what a dollar buys" chain; revenue-sharing cap counterfactual; this README.
 
 ## Next steps
-1. **Meet with Prof. Steorts** to review the robust and measurement-error models and pick the specification for the write-up.
+0. **Transfers: done (2026-11-25).** `scripts/bayes/transfers_policy.R` produces `results/m6_transfer_*.csv`; figures 15-16; paper Section 7.5 and recommendation 4 (development fee).
+1. **Meet with Prof. Steorts** to review the draft (`paper/paper.pdf`) and pick the lead specification.
 2. **Recover the On3 dollar values for 2022-2024** to test whether star *price* (not just presence) predicts March, and to separate social-media popularity from talent (control for followers; the archive has them).
 3. **Data requests:** email the authors of the Univ. of Tennessee *JASM* (vol. 16, iss. 3) paper for On3 values on 572 high-major players (2023-24). This would give a second season of real within-roster spread.
 4. **Causal angle on spending:** use the 2024-25 → 2025-26 change in budgets (Sideline 2025 vs. the 2026-27 snapshot) against the change in adjEM, to difference out fixed program quality.
 5. **Pre-registered 2027 forecast:** use the Sideline 2026-27 roster snapshot to publish predictions (budget, star count) before Selection Sunday 2027. This is a clean out-of-sample test, free of hindsight leakage.
-6. **Policy section:** document each school's House revenue-sharing allocation to MBB where it is public, and compare it to the collective budgets; add the recruiting/transfer-portal angle (do high-budget programs rely more on transfers?) using Barttorvik class/transfer fields.
+6. **Policy section:** document each school's House revenue-sharing allocation to MBB where it is public, and compare it to the collective budgets; extend the transfer-portal analysis (done for 2024-25 to 2025-26) back to 2021.
 7. **Write-up:** draft the Sloan-style paper (intro, data, methods, the four results, policy, limitations).
 
 ## References

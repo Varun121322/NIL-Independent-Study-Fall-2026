@@ -1,7 +1,8 @@
 """Pull On3's men's college basketball NIL top-100 list from Wayback Machine snapshots,
 one snapshot per season (latest capture on or before Selection Sunday; else the first after).
 
-usage: python3 -I on3_top100_archive.py HTML_DIR OUT_CSV
+usage: python3 -I on3_top100_archive.py HTML_DIR OUT_CSV [SEASON ...]
+(2027 = the latest capture so far of the 2026-27 season, for the pre-registered forecast.)
 Only page 1 (top 100) of the rankings is archived. The list mixes enrolled college players
 with high-school recruits; `is_enrolled` and `college_slug` let us keep college players only.
 """
@@ -10,7 +11,7 @@ from datetime import datetime
 
 UA = "Mozilla/5.0 (research; NIL academic project)"
 PAGE = "https://www.on3.com/nil/rankings/player/college/basketball/"
-SELECTION_SUNDAY = {2022: "20220313", 2023: "20230312", 2024: "20240317", 2025: "20250316", 2026: "20260315"}
+SELECTION_SUNDAY = {2022: "20220313", 2023: "20230312", 2024: "20240317", 2025: "20250316", 2026: "20260315", 2027: "20270314"}
 
 
 def curl(url, timeout=90):
@@ -50,7 +51,8 @@ def main():
     os.makedirs(html_dir, exist_ok=True)
     snaps = list_snapshots()
     rows = []
-    for season in SELECTION_SUNDAY:
+    seasons = [int(a) for a in sys.argv[3:]] or [y for y in SELECTION_SUNDAY if y < 2027]
+    for season in seasons:
         for ts, _ in candidates(snaps, season):
             path = os.path.join(html_dir, f"on3_top100_{ts}.html")
             if not os.path.exists(path):
