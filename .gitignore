@@ -6,6 +6,8 @@ modern-bayes/
 .claude/
 LastProject/.RData*
 .DS_Store
-# The Sideline license: no public redistribution (repo is private; derived data in data/clean/ is tracked)
+# Data is not published: raw and derived data files stay local only (see README, Data and sources)
 The_Sideline_*.xlsx
 output/
+data/
+LastProject/*.csv
